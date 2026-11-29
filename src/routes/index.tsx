@@ -1208,14 +1208,17 @@ function TasksView({ live, personal, refreshBriefing }: { live:LiveBriefing|null
   const [saving,setSaving]=useState(false)
   const [feedback,setFeedback]=useState('')
   const queue=live?.workQueue??[]
-  const shownPersonal=personal.filter(task=>filter==='Všetky'||(filter==='Hotovo'?task.status==='HOTOVO':task.status!=='HOTOVO'&&task.status!=='ZRUŠENÉ'))
-  const shownQueue=queue.filter(task=>{
+  const matchesFilter=({status}:{status:string})=>{
+    const state=status.trim().toUpperCase()
+    const done=['HOTOVO','HOTOVÉ','DONE','COMPLETED'].includes(state)
     if(filter==='Všetky') return true
-    if(filter==='Otvorené') return task.status!=='HOTOVO'
-    if(filter==='Čaká') return task.status.startsWith('ČAKÁ')||task.status==='BLOKOVANÉ'||task.status==='STALE'
-    if(filter==='Hotovo') return task.status==='HOTOVO'
-    return task.status==='ROZPRACOVANÉ'
-  })
+    if(filter==='Otvorené') return !done && !['ZRUŠENÉ','CANCELLED','CANCELED'].includes(state)
+    if(filter==='Čaká') return state.startsWith('ČAKÁ') || ['BLOKOVANÉ','BLOCKED','STALE','WAITING','WAITING_APPROVAL'].includes(state)
+    if(filter==='Hotovo') return done
+    return ['ROZPRACOVANÉ','RUNNING','IN_PROGRESS'].includes(state)
+  }
+  const shownPersonal=personal.filter(matchesFilter)
+  const shownQueue=queue.filter(matchesFilter)
   const addTask=async()=>{
     if(!title.trim()) return
     setSaving(true);setFeedback('')
