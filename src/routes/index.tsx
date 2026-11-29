@@ -571,6 +571,8 @@ function MetricLink({ icon:Icon, value, label, note, tone, onClick }: { icon:Luc
   return <button className={'metric-card '+tone} onClick={onClick}><span className="metric-icon"><Icon size={19}/></span><span className="metric-content"><strong>{value ?? '—'}</strong><b>{label}</b><small>{note}</small></span><ArrowUpRight className="metric-arrow" size={20}/></button>
 }
 
+const inboxCommandStatus = makeFunctionReference<'query',{limit:number},{id:string;status:string}[]>('commandLifecycle:overview')
+
 function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(view:View)=>void;refreshBriefing:()=>Promise<void>}) {
   const requestEmailState=useAction(makeFunctionReference<'action',{emailId:string;state:'INBOX'|'ARCHIVED'|'MOVED';folder?:string;previousFolder?:string;sourceAccount?:string},{id:string;status:string}>('emailTriage:requestState'))
   const submitCommand=useAction(api.commandCenter.submitCommand)
@@ -579,21 +581,59 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
   const [selectedId,setSelectedId]=useState<string|null>(allEmails[0]?.id??null)
   const [folderSelection,setFolderSelection]=useState<{emailId:string;folder:string}>()
   const [busy,setBusy]=useState('')
-  const [pendingIds,setPendingIds]=useState<Set<string>>(()=>new Set())
+  const [pending,setPending]=useState<Record<string,{id:string;kind:'triage'|'draft'}>>({})
   const [feedback,setFeedback]=useState('')
+  const [feedbackError,setFeedbackError]=useState(false)
+  const commands=useQuery(inboxCommandStatus,Object.keys(pending).length ? {limit:30} : 'skip')
+  const pendingIds=new Set(Object.keys(pending))
+  useEffect(()=>{
+    if(!commands) return
+    const finished=Object.entries(pending).flatMap(([emailId,request])=>{
+      const status=commands.find(command=>command.id===request.id)?.status
+      return status&&['DONE','FAILED','CANCELLED'].includes(status) ? [{emailId,request,status}] : []
+    })
+    if(!finished.length) return
+    setPending(current=>{
+      const next={...current}
+      for(const {emailId,request} of finished) if(next[emailId]?.id===request.id) delete next[emailId]
+      return next
+    })
+    const failures=finished.filter(item=>item.status!=='DONE')
+    setFeedbackError(failures.length>0)
+    setFeedback(finished.map(({request,status})=>status==='DONE'
+      ? (request.kind==='draft'?'Koncept je uložený v schránke.':'Zmena v schránke je potvrdená.')
+      : (status==='CANCELLED'?'Príkaz bol zrušený.':'Akcia zlyhala. Detail nájdeš v Command Centre.')+' · '+request.id).join(' '))
+    if(finished.some(item=>item.status==='DONE'&&item.request.kind==='triage')) void refreshBriefing()
+  },[commands,pending,refreshBriefing])
   const emails=allEmails.filter(email=>(email.triageState??'INBOX')===tab)
   const selected=emails.find(email=>email.id===selectedId)??emails[0]
   const folder=folderSelection?.emailId===selected?.id ? folderSelection?.folder ?? '' : ''
   const isImap=selected?.id.startsWith('imap:') ?? false
-  const changeState=async(email:LiveBriefing['emails'][number],state:'INBOX'|'ARCHIVED'|'MOVED',targetFolder?:string)=>{setBusy(email.id);setFeedback('');try{const saved=await requestEmailState({emailId:email.id,state,folder:targetFolder,previousFolder:email.triageFolder,sourceAccount:email.sourceAccount});setPendingIds(current=>new Set(current).add(email.id));setFeedback(`NORA vykonáva zmenu priamo v schránke · príkaz ${saved.id}. Potvrdenie môže trvať do 2 minút.`);for(const delay of [5000,20000,65000,130000])window.setTimeout(()=>void refreshBriefing(),delay);window.setTimeout(()=>setPendingIds(current=>{const next=new Set(current);next.delete(email.id);return next}),135000)}catch{setFeedback('Zmenu sa nepodarilo zaradiť. Správa zostala na pôvodnom mieste.')}finally{setBusy('')}}
-  const prepareDraft=async(email:LiveBriefing['emails'][number])=>{setBusy(email.id);setFeedback('');try{const saved=await submitCommand({command:'Priprav mi draft odpovede na tento e-mail.',contextType:'Email',contextId:email.id,channel:'Inbox Radar',agentId:'NORA'});setFeedback(`NORA začala pripravovať draft · príkaz ${saved.id}. Stav nájdeš v Command Centre.`)}catch{setFeedback('Draft sa nepodarilo zaradiť. Skús obnoviť zdroje.')}finally{setBusy('')}}
+  const runMailAction=async(emailId:string,kind:'triage'|'draft',submit:()=>Promise<{id:string}>)=>{
+    if(busy||pendingIds.has(emailId)) return
+    setBusy(emailId)
+    setFeedback('')
+    setFeedbackError(false)
+    try{
+      const saved=await submit()
+      setPending(current=>({...current,[emailId]:{id:saved.id,kind}}))
+      setFeedback('Príkaz je vo fronte · '+saved.id)
+    }catch{
+      setFeedbackError(true)
+      setFeedback('Akciu sa nepodarilo zaradiť. Skús znova.')
+    }finally{setBusy('')}
+  }
+  const changeState=(email:LiveBriefing['emails'][number],state:'INBOX'|'ARCHIVED'|'MOVED',folder?:string)=>
+    runMailAction(email.id,'triage',()=>requestEmailState({emailId:email.id,state,folder,previousFolder:email.triageFolder,sourceAccount:email.sourceAccount}))
+  const prepareDraft=(email:LiveBriefing['emails'][number])=>
+    runMailAction(email.id,'draft',()=>submitCommand({command:'Priprav mi draft odpovede na tento e-mail.',contextType:'Email',contextId:email.id,channel:'Inbox Radar',agentId:'NORA'}))
   return <div className="page workspace-page inbox-workspace">
     <section className="workspace-heading">
       <div><p className="eyebrow">Inbox Radar · NORA AI engine · live triage</p><h2>Inbox Radar <span>/ Inteligentná pošta</span></h2><p>Prehľad dôležitých správ a okamžité previazanie na projekty a rozhodnutia.</p></div>
       <div className="workspace-heading-actions"><span><RefreshCw size={14}/> {live ? 'Posledná synchronizácia · '+briefingTimestamp.format(live.generatedAt) : 'Prehľad pošty zatiaľ nie je dostupný'}</span><button onClick={()=>go('home')}><Sparkles size={15}/> Otvoriť Command Center</button></div>
     </section>
     <div className="workspace-tabs"><button className={tab==='INBOX'?'active':''} onClick={()=>{setTab('INBOX');setSelectedId(null)}}>Inbox <b>{allEmails.filter(email=>(email.triageState??'INBOX')==='INBOX').length}</b></button><button className={tab==='MOVED'?'active':''} onClick={()=>{setTab('MOVED');setSelectedId(null)}}>Priečinky <b>{allEmails.filter(email=>email.triageState==='MOVED').length}</b></button><button className={tab==='ARCHIVED'?'active':''} onClick={()=>{setTab('ARCHIVED');setSelectedId(null)}}>Archív <b>{allEmails.filter(email=>email.triageState==='ARCHIVED').length}</b></button></div>
-    {feedback&&<div className="inbox-feedback"><CircleCheckBig size={15}/>{feedback}</div>}
+    {feedback&&<div className="inbox-feedback" role="status">{feedbackError?<AlertCircle size={15}/>:Object.keys(pending).length?<Clock3 size={15}/>:<CircleCheckBig size={15}/>} {feedback}</div>}
     <div className="inbox-layout">
       <aside className="priority-stream">
         <div className="stream-title"><span>{tab==='INBOX'?'Prioritný prúd':tab==='ARCHIVED'?'Archivované':'Správy v priečinkoch'} ({emails.length})</span><b>Automatický triage aktívny</b></div>
@@ -610,7 +650,7 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
           <div className="reader-sender"><span>{selected.sender.slice(0,2).toUpperCase()}</span><div><strong>{selected.sender}</strong><small>{selected.sourceAccount || 'Gmail'}</small></div>{selected.url&&<a href={selected.url} target="_blank" rel="noreferrer">Otvoriť v schránke <ArrowUpRight size={14}/></a>}</div>
           <div className="nora-summary"><p><Sparkles size={14}/> Čitateľný náhľad správy</p><strong>{emailPreviewForCard(selected.preview,420)}</strong></div>
           <SafeEmailBody bodyHtml={selected.bodyHtml} bodyText={selected.bodyText} title={selected.subject}/>
-          <div className="reader-actions inbox-zero-actions">{selected.url&&<a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a>}<button className="button-primary" disabled={busy===selected.id} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>{tab==='INBOX'?<><button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}</div>
+          <div className="reader-actions inbox-zero-actions">{selected.url&&<a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a>}<button className="button-primary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>{tab==='INBOX'?<><button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}</div>
         </>:<div className="connection-empty"><span><Mail size={18}/></span><div><strong>Vyber správu</strong><p>Detail správy sa zobrazí na tomto mieste.</p></div></div>}
       </section>
     </div>
