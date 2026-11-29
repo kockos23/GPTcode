@@ -316,10 +316,9 @@ function ChiefOfStaffHQ() {
   const portfolioProjects = portfolio?.projects.length ? portfolio.projects : projects
   const portfolioDecisions = portfolio?.decisions.length ? portfolio.decisions : decisions
   const pending = portfolioDecisions.filter(item => item.status === 'Čaká na Tomáša')
-  const openTasks = personalTasks
-    ? personalTasks.filter(item => item.status !== 'HOTOVO' && item.status !== 'ZRUŠENÉ').length
-      + (liveBriefing?.workQueue.filter(item => item.status !== 'HOTOVO').length ?? 0)
-    : aiTasks.filter(item => item.status !== 'Hotové').length
+  const openTasks = personalTasks && liveBriefing
+    ? personalTasks.filter(isOpenTask).length + liveBriefing.workQueue.filter(isOpenTask).length
+    : null
   const snapshotDate = liveBriefing
     ? new Date(liveBriefing.generatedAt).toLocaleDateString('sk-SK')
     : 'čaká na synchronizáciu'
@@ -328,7 +327,7 @@ function ChiefOfStaffHQ() {
     : id==='decisions'
       ? pending.length
       : id==='tasks'
-        ? openTasks
+        ? openTasks ?? undefined
         : undefined
 
   return <div className="app-shell" data-testid="dashboard" data-state="ready">
@@ -399,7 +398,15 @@ const bratislavaDay = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Bratis
 const bratislavaTime = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', hour:'2-digit', minute:'2-digit' })
 const briefingTimestamp = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', dateStyle:'short', timeStyle:'short' })
 
-function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, briefingState, refreshBriefing }: { pending:Decision[]; projects:Project[]; openTasks:number; tasks:LiveTask[]|undefined; go:(view:View)=>void; openProject:(p:Project)=>void; live:LiveBriefing|null; briefingState:BriefingState; refreshBriefing:()=>Promise<void> }) {
+function isDoneTask(status: string) {
+  return ['HOTOVO','HOTOVÉ','DONE','COMPLETED'].includes(status.trim().toUpperCase())
+}
+
+function isOpenTask({status}:{status:string}) {
+  return !isDoneTask(status) && !['ZRUŠENÉ','CANCELLED','CANCELED'].includes(status.trim().toUpperCase())
+}
+
+function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, briefingState, refreshBriefing }: { pending:Decision[]; projects:Project[]; openTasks:number|null; tasks:LiveTask[]|undefined; go:(view:View)=>void; openProject:(p:Project)=>void; live:LiveBriefing|null; briefingState:BriefingState; refreshBriefing:()=>Promise<void> }) {
   const submitCommand=useAction(api.commandCenter.submitCommand)
   const [commandText,setCommandText]=useState('')
   const [commandContext,setCommandContext]=useState<{type:string;id:string;label:string}|null>(null)
@@ -409,7 +416,7 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   const todayLabel=new Intl.DateTimeFormat('sk-SK',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Bratislava'}).format(new Date())
   const focus=projects.filter(p=>p.priority==='P0').slice(0,3)
   const today = bratislavaDay.format(new Date())
-  const openPersonalTasks = (tasks ?? []).filter(task=>!['HOTOVO','ZRUŠENÉ'].includes(task.status))
+  const openPersonalTasks = (tasks ?? []).filter(isOpenTask)
   const dueTasks = openPersonalTasks
     .filter(task=>/^\d{4}-\d{2}-\d{2}$/.test(task.deadline) && task.deadline <= today)
     .sort((a,b)=>a.deadline.localeCompare(b.deadline))
@@ -548,7 +555,7 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
       <section className="panel cos-actions">
         <SectionTitle eyebrow="Chief of Staff" title="Odporúčané ďalšie kroky"/>
         <button onClick={()=>go('decisions')}><CircleCheckBig size={17}/><span><strong>Vyčisti rozhodovací rad</strong><small>{pending.length} položiek čaká na tvoje rozhodnutie</small></span><ArrowRight size={15}/></button>
-        <button onClick={()=>go('tasks')}><BellRing size={17}/><span><strong>Skontroluj úlohy</strong><small>{openTasks} otvorených osobných a AI úloh</small></span><ArrowRight size={15}/></button>
+        <button onClick={()=>go('tasks')}><BellRing size={17}/><span><strong>Skontroluj úlohy</strong><small>{openTasks===null?'Počet úloh zatiaľ nie je dostupný':openTasks+' otvorených osobných a AI úloh'}</small></span><ArrowRight size={15}/></button>
         <button onClick={()=>go('agents')}><PlugZap size={17}/><span><strong>Skontroluj agentov</strong><small>{live?.agents.filter(agent=>agent.status==='PRIPOJENÝ').length??0} pripojení · {live?.agents.filter(agent=>agent.status==='PLÁNOVANÉ').length??0} plánovaní</small></span><ArrowRight size={15}/></button>
       </section>
     </div>
@@ -560,8 +567,8 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   </div>
 }
 
-function MetricLink({ icon:Icon, value, label, note, tone, onClick }: { icon:LucideIcon; value:number; label:string; note:string; tone:string; onClick:()=>void }) {
-  return <button className={'metric-card '+tone} onClick={onClick}><span className="metric-icon"><Icon size={19}/></span><span className="metric-content"><strong>{value}</strong><b>{label}</b><small>{note}</small></span><ArrowUpRight className="metric-arrow" size={20}/></button>
+function MetricLink({ icon:Icon, value, label, note, tone, onClick }: { icon:LucideIcon; value:number|null; label:string; note:string; tone:string; onClick:()=>void }) {
+  return <button className={'metric-card '+tone} onClick={onClick}><span className="metric-icon"><Icon size={19}/></span><span className="metric-content"><strong>{value ?? '—'}</strong><b>{label}</b><small>{note}</small></span><ArrowUpRight className="metric-arrow" size={20}/></button>
 }
 
 function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(view:View)=>void;refreshBriefing:()=>Promise<void>}) {
@@ -1200,11 +1207,10 @@ function TasksView({ live, personal, briefingState, refreshBriefing }: { live:Li
   const queue=live?.workQueue??[]
   const matchesFilter=({status}:{status:string}, selectedFilter=filter)=>{
     const state=status.trim().toUpperCase()
-    const done=['HOTOVO','HOTOVÉ','DONE','COMPLETED'].includes(state)
     if(selectedFilter==='Všetky') return true
-    if(selectedFilter==='Otvorené') return !done && !['ZRUŠENÉ','CANCELLED','CANCELED'].includes(state)
+    if(selectedFilter==='Otvorené') return isOpenTask({status:state})
     if(selectedFilter==='Čaká') return state.startsWith('ČAKÁ') || ['BLOKOVANÉ','BLOCKED','STALE','WAITING','WAITING_APPROVAL'].includes(state)
-    if(selectedFilter==='Hotovo') return done
+    if(selectedFilter==='Hotovo') return isDoneTask(state)
     return ['ROZPRACOVANÉ','RUNNING','IN_PROGRESS'].includes(state)
   }
   const shownPersonal=(personal??[]).filter(task=>matchesFilter(task))
