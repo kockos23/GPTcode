@@ -911,6 +911,8 @@ body {
 .hero .eyebrow { margin-bottom: 11px; color: hsl(var(--muted)); font-size: 10px; letter-spacing: .1em; }
 .brief-status { border: 0; border-radius: 14px; background: #f2f3ff; box-shadow: none; }
 .brief-status.ready { border: 1px solid hsl(var(--lime)); }
+.brief-status.stale { border: 1px solid #c17b32; background: #fff4e6; }
+.brief-status.stale > svg { color: #8b490d; }
 .command-center {
   margin: 28px 0 24px; border: 1px solid rgb(255 255 255 / .08); border-top: 1px solid rgb(255 255 255 / .08);
   border-radius: 18px; padding: 24px; background: linear-gradient(135deg,#2b0827,#3d0c37); box-shadow: 0 16px 40px rgb(43 8 39 / .16);

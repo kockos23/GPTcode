@@ -288,7 +288,7 @@ function ChiefOfStaffHQ() {
       setLiveBriefing(result)
       setBriefingState('ready')
       window.sessionStorage.setItem('chief-live-briefing-v4', JSON.stringify(result))
-      notify('Živé zdroje obnovené · '+result.calendar.length+' udalostí · '+result.emails.length+' mailov · '+result.agents.length+' agentov')
+      notify('Načítaný posledný prehľad · synchronizácia '+briefingTimestamp.format(result.generatedAt))
     } catch (error) {
       setBriefingState('error')
       notify(error instanceof Error ? error.message : 'Živé zdroje sa nepodarilo obnoviť.')
@@ -397,6 +397,7 @@ function Topbar({ view, snapshotDate }: { view:View; snapshotDate:string }) {
 
 const bratislavaDay = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Bratislava', year:'numeric', month:'2-digit', day:'2-digit' })
 const bratislavaTime = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', hour:'2-digit', minute:'2-digit' })
+const briefingTimestamp = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', dateStyle:'short', timeStyle:'short' })
 
 function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, briefingState, refreshBriefing }: { pending:Decision[]; projects:Project[]; openTasks:number; tasks:LiveTask[]|undefined; go:(view:View)=>void; openProject:(p:Project)=>void; live:LiveBriefing|null; briefingState:BriefingState; refreshBriefing:()=>Promise<void> }) {
   const submitCommand=useAction(api.commandCenter.submitCommand)
@@ -424,6 +425,13 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
       action:'Otvoriť projekt', run:()=>openProject(project)})),
   ].slice(0,3)
   const freshCalendar = live && bratislavaDay.format(new Date(live.generatedAt)) === today
+  const briefingWarning = Boolean(live && (!freshCalendar || live.sourceErrors.length))
+  const lastSync = live ? briefingTimestamp.format(live.generatedAt) : ''
+  const briefingLabel = briefingState === 'loading' ? 'Načítavam posledný prehľad…'
+    : briefingState === 'error' ? (live ? 'Načítanie zlyhalo · posledná synchronizácia '+lastSync : 'Prehľad sa nepodarilo načítať')
+    : !live ? 'Čakám na prehľad'
+    : live.sourceErrors.length ? 'Niektoré zdroje hlásia chybu · '+lastSync
+    : freshCalendar ? 'Posledná synchronizácia · '+lastSync : 'Starší prehľad · posledná synchronizácia '+lastSync
   const todayEvents = (freshCalendar ? live.calendar : []).filter(event=>{
     const start = new Date(event.start)
     const end = new Date(event.end)
@@ -460,7 +468,13 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   return <div className="page today-page">
     <section className="hero today-hero">
       <div><p className="eyebrow">{todayLabel}</p><h2>Dobré dopoludnie, <span>Tomáš.</span></h2></div>
-      <div className={'brief-status '+briefingState}><Sparkles size={16}/><div><strong>Denný briefing</strong><small>{briefingState==='ready'&&live?'Živé zdroje · obnovené '+new Date(live.generatedAt).toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit'}):briefingState==='loading'?'Načítavam Gmail, Kalendár a Control Center…':briefingState==='error'?'Obnovenie zlyhalo · skús znova':'Gmail, Kalendár a Drive sú pripojené'}</small></div><button onClick={()=>void refreshBriefing()} disabled={briefingState==='loading'} aria-label="Obnoviť briefing"><RefreshCw className={briefingState==='loading'?'spin':''} size={16}/></button></div>
+      <div className={'brief-status '+(briefingWarning && briefingState==='ready'?'stale':briefingState)}>
+        {briefingWarning ? <AlertCircle size={16}/> : <Sparkles size={16}/>}
+        <div><strong>Denný briefing</strong><small role="status">{briefingLabel}</small></div>
+        <button onClick={()=>void refreshBriefing()} disabled={briefingState==='loading'} aria-label="Načítať posledný briefing" title="Načíta posledný prehľad zo servera">
+          <RefreshCw className={briefingState==='loading'?'spin':''} size={16}/>
+        </button>
+      </div>
     </section>
 
     <section className="rpm-brief" aria-labelledby="rpm-title">
