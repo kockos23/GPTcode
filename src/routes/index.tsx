@@ -323,7 +323,7 @@ function ChiefOfStaffHQ() {
     ? new Date(liveBriefing.generatedAt).toLocaleDateString('sk-SK')
     : 'čaká na synchronizáciu'
   const navCount = (id:View) => id==='inbox'
-    ? liveBriefing?.emails.length
+    ? (liveBriefing ? uniqueDisplayEmails(liveBriefing.emails).filter(email=>(email.triageState??'INBOX')==='INBOX').length : undefined)
     : id==='decisions'
       ? pending.length
       : id==='tasks'
@@ -590,7 +590,7 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
   return <div className="page workspace-page inbox-workspace">
     <section className="workspace-heading">
       <div><p className="eyebrow">Inbox Radar · NORA AI engine · live triage</p><h2>Inbox Radar <span>/ Inteligentná pošta</span></h2><p>Prehľad dôležitých správ a okamžité previazanie na projekty a rozhodnutia.</p></div>
-      <div className="workspace-heading-actions"><span><RefreshCw size={14}/> Synchronizované</span><button onClick={()=>go('home')}><Sparkles size={15}/> Otvoriť Command Center</button></div>
+      <div className="workspace-heading-actions"><span><RefreshCw size={14}/> {live ? 'Posledná synchronizácia · '+briefingTimestamp.format(live.generatedAt) : 'Prehľad pošty zatiaľ nie je dostupný'}</span><button onClick={()=>go('home')}><Sparkles size={15}/> Otvoriť Command Center</button></div>
     </section>
     <div className="workspace-tabs"><button className={tab==='INBOX'?'active':''} onClick={()=>{setTab('INBOX');setSelectedId(null)}}>Inbox <b>{allEmails.filter(email=>(email.triageState??'INBOX')==='INBOX').length}</b></button><button className={tab==='MOVED'?'active':''} onClick={()=>{setTab('MOVED');setSelectedId(null)}}>Priečinky <b>{allEmails.filter(email=>email.triageState==='MOVED').length}</b></button><button className={tab==='ARCHIVED'?'active':''} onClick={()=>{setTab('ARCHIVED');setSelectedId(null)}}>Archív <b>{allEmails.filter(email=>email.triageState==='ARCHIVED').length}</b></button></div>
     {feedback&&<div className="inbox-feedback"><CircleCheckBig size={15}/>{feedback}</div>}
@@ -601,16 +601,16 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
           <span className={email.important?'mail-mark important':'mail-mark'}><Mail size={15}/></span>
           <div><div className="stream-meta"><strong>{email.sender}</strong><small>{tab==='MOVED'?email.triageFolder:index===0?'Najnovšie':'Neprečítané'}</small></div><h3>{email.subject}</h3><p>{emailPreviewForCard(email.preview)}</p><span className="stream-tag">{email.important?'Vysoká priorita':'NORA triage'}</span></div>
         </button>)}
-        {emails.length===0&&<div className="connection-empty"><span><CircleCheckBig size={18}/></span><div><strong>Inbox je čistý</strong><p>Momentálne nie sú žiadne neprečítané správy vo filtrovanom období.</p></div></div>}
+        {emails.length===0&&<div className="connection-empty"><span><CircleCheckBig size={18}/></span><div><strong>{!live?'Pošta zatiaľ nie je dostupná':tab==='INBOX'?'Inbox je prázdny':tab==='MOVED'?'Žiadne presunuté správy':'Archív je prázdny'}</strong><p>{live?'V tomto prehľade nie sú žiadne správy.':'Skús načítať posledný prehľad.'}</p>{!live&&<button className="text-link" onClick={()=>void refreshBriefing()}>Načítať prehľad</button>}</div></div>}
       </aside>
       <section className="mail-reader panel">
         {selected?<>
           <div className="reader-labels"><span>Prioritná správa</span><small>ID: {selected.id.slice(0,18)}</small></div>
           <h2>{selected.subject}</h2>
-          <div className="reader-sender"><span>{selected.sender.slice(0,2).toUpperCase()}</span><div><strong>{selected.sender}</strong><small>Neprečítaná správa</small></div><a href={selected.url} target="_blank" rel="noreferrer">Otvoriť v Gmaili <ArrowUpRight size={14}/></a></div>
+          <div className="reader-sender"><span>{selected.sender.slice(0,2).toUpperCase()}</span><div><strong>{selected.sender}</strong><small>{selected.sourceAccount || 'Gmail'}</small></div>{selected.url&&<a href={selected.url} target="_blank" rel="noreferrer">Otvoriť v schránke <ArrowUpRight size={14}/></a>}</div>
           <div className="nora-summary"><p><Sparkles size={14}/> Čitateľný náhľad správy</p><strong>{emailPreviewForCard(selected.preview,420)}</strong></div>
           <SafeEmailBody bodyHtml={selected.bodyHtml} bodyText={selected.bodyText} title={selected.subject}/>
-          <div className="reader-actions inbox-zero-actions"><a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a><button className="button-primary" disabled={busy===selected.id} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>{tab==='INBOX'?<><button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}</div>
+          <div className="reader-actions inbox-zero-actions">{selected.url&&<a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a>}<button className="button-primary" disabled={busy===selected.id} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>{tab==='INBOX'?<><button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={busy===selected.id||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}</div>
         </>:<div className="connection-empty"><span><Mail size={18}/></span><div><strong>Vyber správu</strong><p>Detail správy sa zobrazí na tomto mieste.</p></div></div>}
       </section>
     </div>
@@ -619,35 +619,44 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
 
 function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
   const [calendarFilter,setCalendarFilter]=useState('ALL')
+  const [activeDate,setActiveDate]=useState(()=>bratislavaDay.format(new Date()))
+  const [selectedId,setSelectedId]=useState<string|null>(null)
   const calendars=Array.from(new Map((live?.calendar??[]).map(item=>[item.calendarId??'primary',item.calendarName??'Hlavný kalendár'])).entries())
-  const events=(live?.calendar??[]).filter(item=>calendarFilter==='ALL'||(item.calendarId??'primary')===calendarFilter).map(item=>({ ...item,startDate:new Date(item.start),endDate:new Date(item.end) })).sort((a,b)=>a.startDate.getTime()-b.startDate.getTime())
-  const [selectedId,setSelectedId]=useState<string|null>(events[0]?.id??null)
+  const events=(live?.calendar??[])
+    .filter(item=>calendarFilter==='ALL'||(item.calendarId??'primary')===calendarFilter)
+    .map(item=>({...item,startDate:new Date(item.start),endDate:new Date(item.end)}))
+    .filter(item=>{
+      const start=item.startDate.getTime()
+      const end=item.endDate.getTime()
+      if (!Number.isFinite(start)) return false
+      const last=new Date(Number.isFinite(end)?Math.max(start,end-1):start)
+      return bratislavaDay.format(item.startDate)<=activeDate && bratislavaDay.format(last)>=activeDate
+    })
+    .sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.startDate.getTime()-b.startDate.getTime())
   const selected=events.find(event=>event.id===selectedId)??events[0]
-  const activeDay=selected?.startDate??new Date()
-  const weekDays=Array.from({length:6},(_,index)=>{const date=new Date(activeDay);date.setDate(activeDay.getDate()+index-3);return date})
-  const dayLabel=new Intl.DateTimeFormat('sk-SK',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Bratislava'}).format(selected?.startDate??new Date())
+  const activeDay=new Date(activeDate+'T12:00:00Z')
+  const weekDays=Array.from({length:7},(_,index)=>{const date=new Date(activeDay);date.setUTCDate(activeDay.getUTCDate()+index-3);return date})
+  const dayLabel=new Intl.DateTimeFormat('sk-SK',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Bratislava'}).format(activeDay)
   return <div className="page workspace-page calendar-workspace">
     <section className="workspace-heading calendar-heading">
       <div><p className="eyebrow">Chief of Staff HQ / Kalendár & časový harmonogram</p><h2>Kalendár · {dayLabel}</h2><p>Prehľad dňa, prepojené meetingy a AI príprava na schôdzky od Nory.</p></div>
       <div className="workspace-heading-actions"><button onClick={()=>go('home')}><Sparkles size={15}/> Briefing ku všetkým schôdzkam</button></div>
     </section>
-    <div className="calendar-toolbar"><div className="week-strip">{weekDays.map(date=><button key={date.toISOString()} className={date.toDateString()===activeDay.toDateString()?'active':''}><small>{date.toLocaleDateString('sk-SK',{weekday:'short',timeZone:'Europe/Bratislava'}).replace('.','')}</small><strong>{date.toLocaleDateString('sk-SK',{day:'numeric',timeZone:'Europe/Bratislava'})}</strong></button>)}</div><div className="calendar-modes"><button className="active">Deň</button><select aria-label="Filtrovať kalendár" value={calendarFilter} onChange={e=>setCalendarFilter(e.target.value)}><option value="ALL">Všetky kalendáre</option>{calendars.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></div></div>
-    <div className="calendar-summary"><div><small>Plánované meetingy</small><strong>{events.length} schôdzok</strong></div><div><small>Hlboká práca</small><strong>2 bloky</strong></div><div><small>AI triage status</small><strong>100 %</strong></div></div>
+    <div className="calendar-toolbar"><div className="week-strip">{weekDays.map(date=><button key={date.toISOString()} className={bratislavaDay.format(date)===activeDate?'active':''} aria-pressed={bratislavaDay.format(date)===activeDate} onClick={()=>{setActiveDate(bratislavaDay.format(date));setSelectedId(null)}}><small>{date.toLocaleDateString('sk-SK',{weekday:'short',timeZone:'Europe/Bratislava'}).replace('.','')}</small><strong>{date.toLocaleDateString('sk-SK',{day:'numeric',timeZone:'Europe/Bratislava'})}</strong></button>)}</div><div className="calendar-modes"><button onClick={()=>{setActiveDate(bratislavaDay.format(new Date()));setSelectedId(null)}}>Dnes</button><select aria-label="Filtrovať kalendár" value={calendarFilter} onChange={e=>setCalendarFilter(e.target.value)}><option value="ALL">Všetky kalendáre</option>{calendars.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></div></div>
+    <div className="calendar-summary"><div><small>Udalosti vo vybraný deň</small><strong>{live ? events.length : "—"}</strong></div><div><small>Posledná synchronizácia</small><strong>{live ? briefingTimestamp.format(live.generatedAt) : "—"}</strong></div></div>
     <div className="calendar-layout">
       <section className="schedule-list">
         {events.map((event,index)=><button key={event.id} className={(selected?.id===event.id?'selected ':'')+(index===0?'featured':'')} onClick={()=>setSelectedId(event.id)}>
           <span className="schedule-time"><strong>{event.allDay?'Celý deň':event.startDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</strong><small>{event.allDay?'Kalendár':event.endDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</small></span>
-          <span className="schedule-copy"><small>{index===0?'Najbližší meeting':event.calendarName??'Kalendár'}</small><strong>{event.title}</strong><span>{event.allDay?'Celodenná udalosť':(event.calendarName??'Kalendár')+' · NORA pripraví podklady a upozornenia pred začiatkom.'}</span></span>
+          <span className="schedule-copy"><small>{index===0?'Najbližší meeting':event.calendarName??'Kalendár'}</small><strong>{event.title}</strong><span>{event.allDay?'Celodenná udalosť':event.calendarName??'Kalendár'}</span></span>
           <ChevronRight size={18}/>
         </button>)}
-        {events.length===0&&<div className="connection-empty"><span><CalendarDays size={18}/></span><div><strong>Žiadne najbližšie udalosti</strong><p>Kalendár je pripojený, vo zvolenom období nič nie je.</p></div></div>}
+        {events.length===0&&<div className="connection-empty"><span><CalendarDays size={18}/></span><div><strong>{live?"Žiadne udalosti pre tento deň":"Kalendár zatiaľ nie je dostupný"}</strong><p>{live?"Skús iný deň alebo kalendár.":"Posledný prehľad nájdeš na stránke Dnes."}</p></div></div>}
       </section>
       <aside className="meeting-detail panel">
         {selected?<><p className="meeting-status">Najbližší meeting</p><h2>{selected.title}</h2><div className="meeting-time"><Clock3 size={15}/>{selected.allDay?'Celý deň':selected.startDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})+' – '+selected.endDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</div>
-          <a className="meeting-open" href={selected.url} target="_blank" rel="noreferrer"><CalendarDays size={17}/> Otvoriť v Google Calendar</a>
-          <div className="meeting-brief"><div><Sparkles size={16}/><span><strong>Nora AI · Executive briefing</strong><small>Príprava k schôdzke</small></span><b>Pripravené</b></div><p>Nora spojí kontext z kalendára, e-mailov a projektov. Detailné rozhodovacie body sa vytvoria až na explicitný príkaz.</p><div className="meeting-points"><small>Kľúčové body k rozhodnutiu</small><span><i>1</i>Overiť cieľ a požadovaný výsledok stretnutia</span><span><i>2</i>Skontrolovať otvorené rozhodnutia a súvisiace úlohy</span><span><i>3</i>Určiť vlastníka ďalšieho kroku</span></div></div>
-          <div className="meeting-resources"><p>Prepojené podklady & komunikácia</p><span><FileText size={15}/> Podklady sa načítajú na explicitný príkaz</span><span><Mail size={15}/> Súvisiace e-maily z Inbox Radaru</span></div>
-          <div className="meeting-attendees"><p>Účastníci stretnutia</p><span><b>TK</b><strong>Tomáš (vy)</strong><small>Organizátor</small></span></div>
+          {selected.url&&<a className="meeting-open" href={selected.url} target="_blank" rel="noreferrer"><CalendarDays size={17}/> Otvoriť v Google Kalendári</a>}
+          <p>Pri príprave si ujasni cieľ stretnutia a výsledok, ktorý chceš dosiahnuť.</p>
           <div className="meeting-actions"><button className="button-secondary" onClick={()=>go('home')}><Bot size={15}/> Zadať AI zápis</button><button className="button-secondary" onClick={()=>go('tasks')}><Plus size={15}/> Pridať úlohu</button></div>
         </>:<div className="connection-empty"><span><CalendarDays size={18}/></span><div><strong>Vyber udalosť</strong><p>Detail udalosti sa zobrazí na tomto mieste.</p></div></div>}
       </aside>
