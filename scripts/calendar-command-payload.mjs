@@ -1,6 +1,6 @@
 export function buildCalendarEvent(command) {
   const input = JSON.parse(command.contextId)
-  const title = typeof input.title === "string" ? input.title.trim() : ""
+  const title = typeof input?.title === "string" ? input.title.trim() : ""
   if (!title || title.length > 300) throw new Error("Neplatný názov udalosti.")
   const format = new Intl.DateTimeFormat("sv-SE",{
     timeZone:"Europe/Bratislava",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23",
@@ -19,7 +19,7 @@ export function buildCalendarEvent(command) {
   const commandId = String(command.commandId)
   if (!/^[a-zA-Z0-9_-]{5,100}$/.test(commandId)) throw new Error("Neplatné ID príkazu.")
   return {
-    id:"nora"+Buffer.from(commandId).toString("hex"),
+    id:"nora"+Array.from(commandId,character=>character.charCodeAt(0).toString(16).padStart(2,"0")).join(""),
     summary:title,
     start:{dateTime:start,timeZone:"Europe/Bratislava"},
     end:{dateTime:end,timeZone:"Europe/Bratislava"},

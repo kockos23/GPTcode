@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { makeFunctionReference } from 'convex/server'
 import { useAction, useMutation, useQuery } from 'convex/react'
+import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { AuthGate, SignOutButton } from '@/components/auth-gate'
@@ -482,11 +483,17 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   }
   const submitEvent=async()=>{
     if(!eventDraft||!eventDraft.title.trim()||!eventDraft.start||eventDraft.end<=eventDraft.start||savingEvent) return
+    const contextId=JSON.stringify(eventDraft)
+    try { buildCalendarEvent({commandId:'preview',contextId}) }
+    catch(error) {
+      setEventFeedback(error instanceof Error ? error.message : 'Skontroluj zadaný termín.')
+      return
+    }
     setSavingEvent(true)
     setEventFeedback('')
     try {
       const saved=await submitCommand({command:`Vytvoriť udalosť „${eventDraft.title.trim()}“ · ${eventDraft.start.replace('T',' ')} až ${eventDraft.end.replace('T',' ')} (Bratislava)`,
-        contextType:'EmailCalendarEvent',contextId:JSON.stringify(eventDraft),channel:'Inbox Radar',agentId:'NORA'})
+        contextType:'EmailCalendarEvent',contextId,channel:'Inbox Radar',agentId:'NORA'})
       setLastCommandId(saved.id)
       setEventDraft(null)
       setEventFeedback('Návrh je vo fronte. Schválenie sa zobrazí v Command Centre · '+saved.id)
