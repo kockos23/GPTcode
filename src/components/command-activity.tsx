@@ -11,23 +11,40 @@ const icons:Record<string,typeof Clock3>={NEW:Clock3,PLANNED:Clock3,RUNNING:Load
 const terminal=(status:string)=>['DONE','FAILED','CANCELLED'].includes(status)
 
 export function CommandActivity({highlightId}:{highlightId?:string}){
-  const commands=useQuery(api.overview,{limit:8})
+  const commands=useQuery(api.overview,{limit:20})
   const decide=useMutation(api.decide)
   const archive=useMutation(api.archive)
   const [busy,setBusy]=useState('')
   const [expanded,setExpanded]=useState(false)
   const [history,setHistory]=useState(false)
-  const current=useMemo(()=>{const highlighted=commands?.find(item=>item.id===highlightId);if(highlighted&&!highlighted.archivedAt)return highlighted;const latest=commands?.[0];return latest&&!latest.archivedAt?latest:undefined},[commands,highlightId])
-  useEffect(()=>{if(!highlightId)return;setExpanded(true);setHistory(false);const timer=window.setTimeout(()=>setExpanded(false),8_000);return()=>window.clearTimeout(timer)},[highlightId])
-  const act=async(id:string,decision:'APPROVE'|'CANCEL'|'RETRY')=>{setBusy(id);try{await decide({commandId:id,decision})}finally{setBusy('')}}
+  const [error,setError]=useState('')
+  const current=useMemo(()=>commands?.find(item=>item.id===highlightId&&!item.archivedAt)
+    ?? commands?.find(item=>!item.archivedAt),[commands,highlightId])
+  const close=()=>{setExpanded(false);setHistory(false)}
+  useEffect(()=>{
+    if(!history&&!expanded) return
+    const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape') close()}
+    window.addEventListener('keydown',onKey)
+    return()=>window.removeEventListener('keydown',onKey)
+  },[history,expanded])
+  const act=async(id:string,decision:'APPROVE'|'CANCEL'|'RETRY')=>{
+    setBusy(id);setError('')
+    try{if(!(await decide({commandId:id,decision})).ok) setError('Stav príkazu sa zmenil. Skontroluj aktuálny detail.')}
+    catch{setError('Akciu sa nepodarilo uložiť. Skús znova.')}
+    finally{setBusy('')}
+  }
+  const hide=async(id:string)=>{
+    setBusy(id);setError('')
+    try{if((await archive({commandId:id})).ok) close();else setError('Príkaz sa nepodarilo archivovať.')}
+    catch{setError('Príkaz sa nepodarilo archivovať. Skús znova.')}
+    finally{setBusy('')}
+  }
   if(!commands?.length)return null
-  if(!current&&!history)return <section className="command-activity command-activity-archived"><button type="button" onClick={()=>setHistory(true)}><History size={14}/>História príkazov</button></section>
-  const historyItems=commands.filter(item=>item.archivedAt)
-  if(!current)return <section className="command-activity command-activity-archived"><button type="button" onClick={()=>setHistory(true)}><History size={14}/>História príkazov</button>{history&&<div className="command-modal-backdrop" onClick={()=>setHistory(false)}><div className="command-modal" onClick={event=>event.stopPropagation()}><div className="command-history-heading"><div><small>Command Center</small><strong>História príkazov</strong></div><button type="button" onClick={()=>setHistory(false)}><X size={16}/>Zavrieť</button></div><div className="command-activity-list">{historyItems.map(command=><article key={command.id}><div className="command-activity-top"><span className="command-status done"><Check size={13}/>{labels[command.status]??command.status}</span><small>{new Date(command.updatedAt).toLocaleString('sk-SK')}</small></div><strong>{command.command}</strong>{command.result&&<div className="command-result">{command.result}</div>}</article>)}</div></div></div>}</section>
-  const CurrentIcon=icons[current.status]??Clock3
-  const visible=history?commands.slice(0,6):(expanded||!terminal(current.status))?[current]:[]
+  const CurrentIcon=(current&&icons[current.status])??Clock3
+  const visible=history?commands:expanded&&current?[current]:[]
   return <section className="command-activity">
-    <div className="command-activity-summary"><span className={'command-status '+current.status.toLowerCase()}><CurrentIcon className={current.status==='RUNNING'?'spin':''} size={13}/>{labels[current.status]??current.status}</span><strong>{current.command}</strong><small>{current.result||'Stav sa aktualizuje z vykonávacej fronty.'}</small><button type="button" onClick={()=>{setHistory(false);setExpanded(value=>!value)}}>{expanded?<ChevronUp size={14}/>:<ChevronDown size={14}/>} Detail</button><button type="button" onClick={()=>{setHistory(value=>!value);setExpanded(false)}}><History size={14}/> História</button>{terminal(current.status)&&<button className="command-archive" type="button" title="Archivovať a skryť" onClick={()=>void archive({commandId:current.id}).then(()=>{setExpanded(false);setHistory(false)})}><Archive size={14}/>Archivovať</button>}</div>
-    {visible.length>0&&<div className="command-modal-backdrop" onClick={()=>{setExpanded(false);setHistory(false)}}><div className="command-modal" onClick={event=>event.stopPropagation()}><div className="command-history-heading"><div><small>Command Center</small><strong>{history?'História príkazov':'Detail príkazu'}</strong></div><button type="button" onClick={()=>{setExpanded(false);setHistory(false)}}><X size={16}/>Zavrieť</button></div><div className="command-activity-list">{visible.map(command=>{const Icon=icons[command.status]??Clock3;return <article key={command.id} className={highlightId===command.id?'highlighted':''}><div className="command-activity-top"><span className={'command-status '+command.status.toLowerCase()}><Icon className={command.status==='RUNNING'?'spin':''} size={13}/>{labels[command.status]??command.status}</span><small>{command.id}{command.attempt>0?' · pokus '+command.attempt+'/3':''}</small></div><strong>{command.command}</strong><p>{command.targetApp} · {command.agent}</p>{command.result&&<div className="command-result">{command.result}</div>}{command.error&&<div className="task-error">{command.error}</div>}<div className="command-timeline">{command.events.slice(-5).map((event,index)=><span key={event.createdAt+'-'+index}><i/>{labels[event.toStatus]??event.toStatus}<small>{new Date(event.createdAt).toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit'})}</small></span>)}</div><div className="command-decision-actions">{command.status==='WAITING_APPROVAL'&&<button className="button-primary" disabled={busy===command.id} onClick={()=>void act(command.id,'APPROVE')}><Check size={13}/>Schváliť vykonanie</button>}{command.status==='FAILED'&&command.attempt<3&&<button className="button-secondary" disabled={busy===command.id} onClick={()=>void act(command.id,'RETRY')}><RefreshCw size={13}/>Skúsiť znova</button>}{!['DONE','CANCELLED'].includes(command.status)&&<button className="text-link" disabled={busy===command.id} onClick={()=>void act(command.id,'CANCEL')}><X size={13}/>Zrušiť</button>}</div></article>})}</div></div></div>}
+    {current ? <div className="command-activity-summary"><span className={'command-status '+current.status.toLowerCase()}><CurrentIcon className={current.status==='RUNNING'?'spin':''} size={13}/>{labels[current.status]??current.status}</span><strong>{current.command}</strong><small>{current.result||'Stav sa aktualizuje z vykonávacej fronty.'}</small><button type="button" onClick={()=>{setHistory(false);setExpanded(value=>!value)}}>{expanded?<ChevronUp size={14}/>:<ChevronDown size={14}/>} Detail</button><button type="button" onClick={()=>{setHistory(value=>!value);setExpanded(false)}}><History size={14}/> História</button>{terminal(current.status)&&<button className="command-archive" type="button" title="Archivovať a skryť" disabled={Boolean(busy)} onClick={()=>void hide(current.id)}><Archive size={14}/>Archivovať</button>}</div> : <button className="text-link" type="button" onClick={()=>setHistory(true)}><History size={14}/> História príkazov</button>}
+    {error&&<p className="command-feedback error" role="alert">{error}</p>}
+    {visible.length>0&&<div className="command-modal-backdrop" onClick={()=>{setExpanded(false);setHistory(false)}}><div className="command-modal" role="dialog" aria-modal="true" aria-label={history?"História príkazov":"Detail príkazu"} onClick={event=>event.stopPropagation()}><div className="command-history-heading"><div><small>Command Center</small><strong>{history?'História príkazov':'Detail príkazu'}</strong></div><button type="button" onClick={()=>{setExpanded(false);setHistory(false)}} autoFocus><X size={16}/>Zavrieť</button></div>{error&&<p className="command-feedback error" role="alert">{error}</p>}<div className="command-activity-list">{visible.map(command=>{const Icon=icons[command.status]??Clock3;return <article key={command.id} className={highlightId===command.id?'highlighted':''}><div className="command-activity-top"><span className={'command-status '+command.status.toLowerCase()}><Icon className={command.status==='RUNNING'?'spin':''} size={13}/>{labels[command.status]??command.status}</span><small>{command.id}{command.archivedAt?' · archivovaný':''}{command.attempt>0?' · pokus '+command.attempt+'/3':''}</small></div><strong>{command.command}</strong><p>{command.targetApp} · {command.agent}</p>{command.result&&<div className="command-result">{command.result}</div>}{command.error&&<div className="task-error">{command.error}</div>}<div className="command-timeline">{command.events.slice(-5).map((event,index)=><span key={event.createdAt+'-'+index}><i/>{labels[event.toStatus]??event.toStatus}<small>{new Date(event.createdAt).toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit'})}</small></span>)}</div><div className="command-decision-actions">{command.status==='WAITING_APPROVAL'&&<button className="button-primary" disabled={busy===command.id} onClick={()=>void act(command.id,'APPROVE')}><Check size={13}/>Schváliť vykonanie</button>}{command.status==='FAILED'&&command.attempt<3&&<button className="button-secondary" disabled={busy===command.id} onClick={()=>void act(command.id,'RETRY')}><RefreshCw size={13}/>Skúsiť znova</button>}{!['DONE','CANCELLED'].includes(command.status)&&<button className="text-link" disabled={busy===command.id} onClick={()=>void act(command.id,'CANCEL')}><X size={13}/>Zrušiť</button>}</div></article>})}</div></div></div>}
   </section>
 }
