@@ -4,6 +4,19 @@ import test from 'node:test'
 import { isEventInstant } from '../../scripts/nora-photo-date-validation.mjs'
 import { selectRpmPlan } from '../../scripts/upgrade-rpm-selection.mjs'
 import { renderRpmCard } from '../../scripts/rpm-card-renderer.mjs'
+import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
+
+test('approved calendar event has a stable provider ID and rejects ambiguous Bratislava times', () => {
+  const event = (start,end) => buildCalendarEvent({commandId:'CMD123456',contextId:JSON.stringify({title:'Review',start,end})})
+  const winter = event('2026-12-01T09:00','2026-12-01T10:00')
+  const summer = event('2026-07-01T09:00','2026-07-01T10:00')
+  assert.equal(winter.id,summer.id)
+  assert.match(winter.id,/^[0-9a-v]{5,1024}$/)
+  assert.equal(winter.start.dateTime,'2026-12-01T08:00:00.000Z')
+  assert.equal(summer.start.dateTime,'2026-07-01T07:00:00.000Z')
+  assert.throws(()=>event('2026-10-25T02:30','2026-10-25T04:00'))
+  assert.throws(()=>event('2026-03-29T02:30','2026-03-29T04:00'))
+})
 
 test('NORA photo requires a real calendar date and an explicit offset', () => {
   assert.equal(isEventInstant('2028-02-29T10:00+01:00'), true)

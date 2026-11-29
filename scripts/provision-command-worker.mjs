@@ -1,4 +1,5 @@
 import crypto from "node:crypto"
+import { buildCalendarEvent } from "./calendar-command-payload.mjs"
 import { EnvHttpProxyAgent,setGlobalDispatcher } from "undici"
 
 const base=process.env.N8N_BASE_URL?.replace(/\/$/,""),key=process.env.N8N_API_KEY
@@ -16,6 +17,8 @@ const convexCredentials=snapshot.nodes.find(node=>
   node.credentials?.httpHeaderAuth?.name==="Chief of Staff HQ — Owner Convex"
 )?.credentials
 const gmailCredentials=snapshot.nodes.find(node=>node.credentials?.gmailOAuth2)?.credentials
+const calendarCredentials=nora.nodes.find(node=>node.name==="Google Calendar — Create Approved Event")?.credentials
+if(!calendarCredentials?.googleCalendarOAuth2Api)throw new Error("NORA Calendar credential missing")
 const openAiCredentials=nora.nodes.find(node=>node.credentials?.openAiApi)?.credentials
 if(!convexCredentials||!gmailCredentials||!openAiCredentials)throw new Error("Required owner production credential references missing")
 const eventsSummary=byName("NORA — WOF Events IMAP intake (PILOT)")
@@ -33,7 +36,8 @@ const post=(url,body)=>({method:"POST",url,authentication:"genericCredentialType
 const routeCode=`const command=$('Split commands').item.json;
 const needsApproval=['CREATE_CALENDAR_EVENT','SAVE_ATTACHMENT_TO_DRIVE'].includes(command.intent)&&!command.approvalGranted;
 const externalWofDraft=command.intent==='DRAFT_EMAIL_REPLY'&&String(command.contextId||'').startsWith('imap:tomas.kocner@wofevents.com:');
-const route=needsApproval?'WAITING_APPROVAL':command.intent==='TRIAGE_EMAIL'?'TRIAGE':externalWofDraft?'IMAP_DRAFT':command.intent==='DRAFT_EMAIL_REPLY'?'DRAFT':'UNSUPPORTED';
+const structuredCalendar=command.intent==='CREATE_CALENDAR_EVENT'&&command.contextType==='EmailCalendarEvent';
+const route=needsApproval?'WAITING_APPROVAL':structuredCalendar?'CALENDAR':command.intent==='TRIAGE_EMAIL'?'TRIAGE':externalWofDraft?'IMAP_DRAFT':command.intent==='DRAFT_EMAIL_REPLY'?'DRAFT':'UNSUPPORTED';
 return [{json:{...command,route}}];`
 const prepareTriageCode=`const command=$('Route command').item.json;const parts=String(command.contextType||'').split('|');if(parts[0]!=='EmailTriage')throw new Error('Neplatný triage kontext');const decode=value=>{try{return decodeURIComponent(String(value||''))}catch{return ''}};const state=parts[1],folder=decode(parts[2]),previousFolder=decode(parts[3]),sourceAccount=decode(parts[4]);if(!['INBOX','ARCHIVED','MOVED'].includes(state))throw new Error('Neplatný cieľový stav');const customLabel=name=>name?'Chief HQ - '+name:'';return [{json:{command,state,folder,previousFolder,sourceAccount,targetLabel:customLabel(folder),previousLabel:customLabel(previousFolder),provider:'imap:'===String(command.contextId||'').slice(0,5)?'IMAP':'GMAIL'}}];`
 const prepareGmailLabelsCode=`const triage=$('Prepare triage').item.json;const labels=Array.isArray($json.labels)?$json.labels:[];const byName=name=>labels.find(label=>label.name===name)?.id||'';const targetId=triage.state==='MOVED'?byName(triage.targetLabel):'';const previousId=triage.previousLabel?byName(triage.previousLabel):'';const createLabel=triage.state==='MOVED'&&!targetId;const addLabelIds=triage.state==='INBOX'?['INBOX']:targetId?[targetId]:[];const removeLabelIds=triage.state==='INBOX'?(previousId?[previousId]:[]):['INBOX'];return [{json:{...triage,createLabel,addLabelIds,removeLabelIds}}];`
@@ -60,6 +64,15 @@ const nodes=[
   iff("Needs owner approval?",[1100,0],"={{ $json.route }}","WAITING_APPROVAL"),
   http("Complete — waiting approval",[1340,-180],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$json.commandId,worker:'NORA_COMMAND_WORKER',attempt:$json.attempt,outcome:'WAITING_APPROVAL',result:'Akcia '+$json.targetApp+' je naplánovaná a čaká na schválenie vlastníka.'}`)),
   iff("Is email triage?",[1340,80],"={{ $json.route }}","TRIAGE"),
+  iff("Is approved calendar event?",[1560,380],"={{ $json.route }}","CALENDAR"),
+  {...code("Prepare approved event",[1780,520],""),parameters:{mode:"runOnceForEachItem",jsCode:`const command=$json;
+try {return {json:{...command,event:(${buildCalendarEvent.toString()})(command),valid:'yes'}};}
+catch(error){return {json:{...command,valid:'no',validationError:error.message}};}`}},
+  iff("Is calendar event valid?",[2000,520],"={{ $json.valid }}","yes"),
+  http("Google Calendar — insert approved email event",[2220,520],{method:"POST",url:"https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none",authentication:"predefinedCredentialType",nodeCredentialType:"googleCalendarOAuth2Api",sendBody:true,specifyBody:"json",jsonBody:"={{ JSON.stringify($json.event) }}",options:{timeout:30000,response:{response:{neverError:true}}}},calendarCredentials),
+  http("Google Calendar — verify email event",[2440,520],{method:"GET",url:"=https://www.googleapis.com/calendar/v3/calendars/primary/events/{{$('Prepare approved event').item.json.event.id}}",authentication:"predefinedCredentialType",nodeCredentialType:"googleCalendarOAuth2Api",options:{timeout:30000,response:{response:{neverError:true}}}},calendarCredentials),
+  http("Complete — calendar event",[2660,520],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$('Prepare approved event').item.json.commandId,worker:'NORA_COMMAND_WORKER',attempt:$('Prepare approved event').item.json.attempt,outcome:$json.extendedProperties?.private?.noraCommandId===$('Prepare approved event').item.json.commandId&&$json.status!=='cancelled'?'DONE':'FAILED',result:$json.htmlLink?'Udalosť je v kalendári: '+$json.htmlLink:undefined,error:'Google Kalendár nepotvrdil vytvorenie udalosti.'}`)),
+  http("Complete — invalid calendar event",[2220,680],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$json.commandId,worker:'NORA_COMMAND_WORKER',attempt:$json.attempt,outcome:'FAILED',error:$json.validationError}`)),
   code("Prepare triage",[1580,-320],prepareTriageCode),
   iff("Is Gmail triage?",[1810,-320],"={{ $json.provider }}","GMAIL"),
   http("Gmail — list labels",[2040,-440],{method:"GET",url:"https://gmail.googleapis.com/gmail/v1/users/me/labels",authentication:"predefinedCredentialType",nodeCredentialType:"gmailOAuth2",options:{timeout:30000}},gmailCredentials),
@@ -99,7 +112,12 @@ const connections={
   "Start command":{main:[[{node:"Route command",type:"main",index:0}]]},
   "Route command":{main:[[{node:"Needs owner approval?",type:"main",index:0}]]},
   "Needs owner approval?":{main:[[{node:"Complete — waiting approval",type:"main",index:0}],[{node:"Is email triage?",type:"main",index:0}]]},
-  "Is email triage?":{main:[[{node:"Prepare triage",type:"main",index:0}],[{node:"Is Gmail draft?",type:"main",index:0}]]},
+  "Is email triage?":{main:[[{node:"Prepare triage",type:"main",index:0}],[{node:"Is approved calendar event?",type:"main",index:0}]]},
+  "Is approved calendar event?":{main:[[{node:"Prepare approved event",type:"main",index:0}],[{node:"Is Gmail draft?",type:"main",index:0}]]},
+  "Prepare approved event":{main:[[{node:"Is calendar event valid?",type:"main",index:0}]]},
+  "Is calendar event valid?":{main:[[{node:"Google Calendar — insert approved email event",type:"main",index:0}],[{node:"Complete — invalid calendar event",type:"main",index:0}]]},
+  "Google Calendar — insert approved email event":{main:[[{node:"Google Calendar — verify email event",type:"main",index:0}]]},
+  "Google Calendar — verify email event":{main:[[{node:"Complete — calendar event",type:"main",index:0}]]},
   "Prepare triage":{main:[[{node:"Is Gmail triage?",type:"main",index:0}]]},
   "Is Gmail triage?":{main:[[{node:"Gmail — list labels",type:"main",index:0}],[{node:"Convex — load IMAP triage email",type:"main",index:0}]]},
   "Gmail — list labels":{main:[[{node:"Prepare Gmail labels",type:"main",index:0}]]},

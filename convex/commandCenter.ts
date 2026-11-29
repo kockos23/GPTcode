@@ -74,7 +74,9 @@ export const submitCommand = action({
     if (!command) throw new Error("Napíš príkaz, ktorý má Chief of Staff spracovať.")
     if (command.length > 5_000) throw new Error("Príkaz je príliš dlhý. Skráť ho pod 5 000 znakov.")
 
-    const classified = classify(command)
+    const classified = args.contextType === "EmailCalendarEvent"
+      ? { intent: "CREATE_CALENDAR_EVENT", targetApp: "Google Calendar", approval: "Pred vykonaním", agent: "NORA" }
+      : classify(command)
     const assignedAgent = args.agentId?.trim() || classified.agent
     const saved = await ctx.runMutation(internal.chiefOfStaff.createCommand, {
       command, contextType: args.contextType ?? "General", contextId: args.contextId ?? "",
