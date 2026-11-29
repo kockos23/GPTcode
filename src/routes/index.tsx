@@ -361,7 +361,7 @@ function ChiefOfStaffHQ() {
       {view === 'calendar' && <CalendarView live={liveBriefing} go={go}/>}
       {view === 'decisions' && <DecisionsView decisions={portfolioDecisions} projects={portfolioProjects} editingDecision={editingDecision} setEditingDecision={setEditingDecision} drafts={draftAnswers} setDrafts={setDraftAnswers} update={updateDecision} goProject={project => { setSelectedProject(project) }}/>}
       {view === 'projects' && <ProjectsView projects={portfolioProjects} openProject={setSelectedProject}/>}
-      {view === 'tasks' && <TasksView live={liveBriefing} personal={personalTasks ?? []} refreshBriefing={handleRefreshBriefing}/>}
+      {view === 'tasks' && <TasksView live={liveBriefing} personal={personalTasks} briefingState={briefingState} refreshBriefing={handleRefreshBriefing}/>}
       {view === 'nora' && <NoraWorkspace notify={notify}/>}
       {view === 'health' && <HealthWorkspace notify={notify}/>}
       {view === 'household' && <HomeWorkspace notify={notify}/>}
@@ -1184,17 +1184,7 @@ function ProjectCard({ project,onClick }: { project:Project; onClick:()=>void })
   return <button className="project-card" onClick={onClick}><div className="project-top"><div><PriorityBadge value={project.priority}/><span className="area">{project.area}</span></div><ArrowUpRight size={17}/></div><h3>{project.name}</h3><p>{project.nextAction}</p><div className="progress-meta"><span>Progress</span><b>{project.progress}%</b></div><div className="progress"><span style={{width:project.progress+'%'}}/></div><div className="project-bottom"><StatusBadge value={project.status}/><span>{project.horizon}</span></div></button>
 }
 
-function StaticTasksView() {
-  const [filter,setFilter]=useState('Otvorené')
-  const shown=aiTasks.filter(task=>filter==='Všetky'||(filter==='Otvorené'?task.status!=='Hotové':task.status===filter))
-  return <div className="page">
-    <PageIntro eyebrow="AI Handoff Inbox" title="Práca delegovaná. Kontrola zostáva u teba." text="Úlohy rozdelené medzi ChatGPT, Claude, Codex a Gemini s jasným výstupom, stavom a bodom schválenia."/>
-    <div className="filter-row">{['Otvorené','Nové','Rozpracované','Čaká','Hotové','Všetky'].map(item=><button key={item} className={filter===item?'active':''} onClick={()=>setFilter(item)}>{item}</button>)}</div>
-    <div className="task-grid">{shown.map(task=>{const project=projects.find(p=>p.id===task.projectId);return <article className="task-card" key={task.id}><div className="task-top"><span className="agent-avatar"><Bot size={17}/></span><StatusBadge value={task.status}/></div><p className="task-id">{task.id} · {task.assignee}</p><h3>{task.title}</h3><div className="task-output"><p className="detail-label">Výstup</p><p>{task.output}</p></div><dl><div><dt>Projekt</dt><dd>{project?.name}</dd></div><div><dt>Deadline</dt><dd>{task.deadline??'—'}</dd></div><div><dt>Schválenie</dt><dd>{task.approval}</dd></div></dl></article>})}</div>
-  </div>
-}
-
-function TasksView({ live, personal, refreshBriefing }: { live:LiveBriefing|null; personal:LiveTask[]; refreshBriefing:()=>Promise<void> }) {
+function TasksView({ live, personal, briefingState, refreshBriefing }: { live:LiveBriefing|null; personal:LiveTask[]|undefined; briefingState:BriefingState; refreshBriefing:()=>Promise<void> }) {
   const createTask=useAction(api.commandCenter.createTask)
   const decideAgentTask=useAction(api.commandCenter.decideAgentTask)
   const approvalBackendReady=true
@@ -1208,17 +1198,20 @@ function TasksView({ live, personal, refreshBriefing }: { live:LiveBriefing|null
   const [saving,setSaving]=useState(false)
   const [feedback,setFeedback]=useState('')
   const queue=live?.workQueue??[]
-  const matchesFilter=({status}:{status:string})=>{
+  const matchesFilter=({status}:{status:string}, selectedFilter=filter)=>{
     const state=status.trim().toUpperCase()
     const done=['HOTOVO','HOTOVÉ','DONE','COMPLETED'].includes(state)
-    if(filter==='Všetky') return true
-    if(filter==='Otvorené') return !done && !['ZRUŠENÉ','CANCELLED','CANCELED'].includes(state)
-    if(filter==='Čaká') return state.startsWith('ČAKÁ') || ['BLOKOVANÉ','BLOCKED','STALE','WAITING','WAITING_APPROVAL'].includes(state)
-    if(filter==='Hotovo') return done
+    if(selectedFilter==='Všetky') return true
+    if(selectedFilter==='Otvorené') return !done && !['ZRUŠENÉ','CANCELLED','CANCELED'].includes(state)
+    if(selectedFilter==='Čaká') return state.startsWith('ČAKÁ') || ['BLOKOVANÉ','BLOCKED','STALE','WAITING','WAITING_APPROVAL'].includes(state)
+    if(selectedFilter==='Hotovo') return done
     return ['ROZPRACOVANÉ','RUNNING','IN_PROGRESS'].includes(state)
   }
-  const shownPersonal=personal.filter(matchesFilter)
-  const shownQueue=queue.filter(matchesFilter)
+  const shownPersonal=(personal??[]).filter(task=>matchesFilter(task))
+  const shownQueue=queue.filter(task=>matchesFilter(task))
+  const loading=mode==='personal' ? personal===undefined : !live && briefingState!=='error'
+  const unavailable=mode==='agents' && !live && briefingState==='error'
+  const visibleCount=mode==='personal' ? shownPersonal.length : shownQueue.length
   const addTask=async()=>{
     if(!title.trim()) return
     setSaving(true);setFeedback('')
@@ -1245,10 +1238,14 @@ function TasksView({ live, personal, refreshBriefing }: { live:LiveBriefing|null
     <PageIntro eyebrow="Execution Center" title="Jedno miesto pre tvoje úlohy aj delegovanú AI prácu." text="Osobné úlohy, pripomienky a agent work queue používajú spoločný zdroj pravdy. Správa z dashboardu, Telegramu alebo e-mailu sa neskôr zapíše do rovnakej štruktúry."/>
     {approvalFeedback&&<div className="source-notice" role="status" data-testid="approval-feedback"><CircleCheckBig size={15}/><span>{approvalFeedback}</span></div>}
     {mode==='agents'&&!approvalBackendReady&&<div className="source-notice"><Clock3 size={15}/><span>Schvaľovanie je pripravené v náhľade. Aktivácia serverovej časti ešte čaká na nasadenie.</span></div>}
-    <div className="task-mode-switch"><button className={mode==='personal'?'active':''} onClick={()=>setMode('personal')}><BellRing size={15}/> Moje úlohy <span>{personal.filter(t=>t.status!=='HOTOVO').length}</span></button><button className={mode==='agents'?'active':''} onClick={()=>setMode('agents')}><Bot size={15}/> AI Work Queue <span>{queue.filter(t=>t.status!=='HOTOVO').length}</span></button></div>
+    <div className="task-mode-switch"><button className={mode==='personal'?'active':''} onClick={()=>setMode('personal')}><BellRing size={15}/> Moje úlohy <span>{personal ? personal.filter(task=>matchesFilter(task,'Otvorené')).length : '—'}</span></button><button className={mode==='agents'?'active':''} onClick={()=>setMode('agents')}><Bot size={15}/> AI Work Queue <span>{live ? queue.filter(task=>matchesFilter(task,'Otvorené')).length : '—'}</span></button></div>
     {mode==='personal'&&<section className="panel quick-task-form"><div><p className="eyebrow">Quick capture</p><h3>Pridať úlohu alebo pripomienku</h3></div><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Čo treba urobiť?"/><select value={priority} onChange={e=>setPriority(e.target.value)}><option>TERAZ</option><option>DÔLEŽITÉ</option><option>NESKÔR</option></select><input type="date" value={deadline} onChange={e=>setDeadline(e.target.value)}/><button className="button-primary" onClick={()=>void addTask()} disabled={!title.trim()||saving}>{saving?<RefreshCw className="spin" size={15}/>:<Plus size={15}/>} Pridať</button>{feedback&&<small>{feedback}</small>}</section>}
     <div className="filter-row">{['Otvorené','Rozpracované','Čaká','Hotovo','Všetky'].map(item=><button key={item} className={filter===item?'active':''} onClick={()=>setFilter(item)}>{item}</button>)}</div>
-    {mode==='personal'?<div className="task-grid">{shownPersonal.map(task=><article className="task-card personal-task-card" key={task.id}><div className="task-top"><span className="agent-avatar"><BellRing size={17}/></span><StatusBadge value={task.status}/></div><p className="task-id">{task.id} · {task.source} · {task.priority}</p><h3>{task.title}</h3>{task.details&&<div className="task-output"><p className="detail-label">Detaily</p><p>{task.details}</p></div>}<dl><div><dt>Owner</dt><dd>{task.owner}</dd></div><div><dt>Deadline</dt><dd>{task.deadline||'—'}</dd></div><div><dt>Pripomienka</dt><dd>{task.reminder||'—'}</dd></div><div><dt>Projekt</dt><dd>{task.projectId||'—'}</dd></div></dl></article>)}</div>:<><div className="task-grid">{shownQueue.map(task=>{const project=projects.find(p=>p.id===task.projectId);return <article className="task-card" key={task.id}><div className="task-top"><span className="agent-avatar"><Bot size={17}/></span><StatusBadge value={task.status}/></div><p className="task-id">{task.id} · {task.owner} · {task.priority}</p><h3>{task.title}</h3><div className="task-output"><p className="detail-label">Očakávaný výstup</p><p>{task.expectedOutput||'—'}</p></div>{task.error&&<div className="task-error"><AlertCircle size={14}/>{task.error}</div>}<dl><div><dt>Projekt</dt><dd>{project?.name??task.projectId}</dd></div><div><dt>Aktualizované</dt><dd>{task.updated||'—'}</dd></div><div><dt>Ďalší agent</dt><dd>{task.nextAgent||'—'}</dd></div><div><dt>Schválenie</dt><dd>{task.approval||'Nie'}</dd></div></dl>{task.status==='ČAKÁ NA SCHVÁLENIE'&&<div className="decision-actions" data-testid={'approval-'+task.id}><button className="button-primary" disabled={!approvalBackendReady||decidingId===task.id} onClick={()=>void decideTask(task.id,'approve')}><Check size={15}/>{decidingId===task.id?'Ukladám…':'Schváliť zadanie'}</button><button className="button-secondary" disabled={!approvalBackendReady||decidingId===task.id} onClick={()=>void decideTask(task.id,'postpone')}><Pause size={15}/>Odložiť</button></div>}</article>})}</div>{queue.length===0&&<StaticTasksView/>}</>}
+    {visibleCount===0&&<div className="source-notice" role="status">
+      <span>{loading ? 'Načítavam úlohy…' : unavailable ? 'Frontu agentov sa nepodarilo načítať.' : 'V tomto filtri nie sú žiadne úlohy.'}</span>
+      {unavailable&&<button className="text-link" onClick={()=>void refreshBriefing()}>Skúsiť znova</button>}
+    </div>}
+    {mode==='personal'?<div className="task-grid">{shownPersonal.map(task=><article className="task-card personal-task-card" key={task.id}><div className="task-top"><span className="agent-avatar"><BellRing size={17}/></span><StatusBadge value={task.status}/></div><p className="task-id">{task.id} · {task.source} · {task.priority}</p><h3>{task.title}</h3>{task.details&&<div className="task-output"><p className="detail-label">Detaily</p><p>{task.details}</p></div>}<dl><div><dt>Owner</dt><dd>{task.owner}</dd></div><div><dt>Deadline</dt><dd>{task.deadline||'—'}</dd></div><div><dt>Pripomienka</dt><dd>{task.reminder||'—'}</dd></div><div><dt>Projekt</dt><dd>{task.projectId||'—'}</dd></div></dl></article>)}</div>:<><div className="task-grid">{shownQueue.map(task=>{const project=projects.find(p=>p.id===task.projectId);return <article className="task-card" key={task.id}><div className="task-top"><span className="agent-avatar"><Bot size={17}/></span><StatusBadge value={task.status}/></div><p className="task-id">{task.id} · {task.owner} · {task.priority}</p><h3>{task.title}</h3><div className="task-output"><p className="detail-label">Očakávaný výstup</p><p>{task.expectedOutput||'—'}</p></div>{task.error&&<div className="task-error"><AlertCircle size={14}/>{task.error}</div>}<dl><div><dt>Projekt</dt><dd>{project?.name??task.projectId}</dd></div><div><dt>Aktualizované</dt><dd>{task.updated||'—'}</dd></div><div><dt>Ďalší agent</dt><dd>{task.nextAgent||'—'}</dd></div><div><dt>Schválenie</dt><dd>{task.approval||'Nie'}</dd></div></dl>{task.status==='ČAKÁ NA SCHVÁLENIE'&&<div className="decision-actions" data-testid={'approval-'+task.id}><button className="button-primary" disabled={!approvalBackendReady||decidingId===task.id} onClick={()=>void decideTask(task.id,'approve')}><Check size={15}/>{decidingId===task.id?'Ukladám…':'Schváliť zadanie'}</button><button className="button-secondary" disabled={!approvalBackendReady||decidingId===task.id} onClick={()=>void decideTask(task.id,'postpone')}><Pause size={15}/>Odložiť</button></div>}</article>})}</div></>}
   </div>
 }
 
