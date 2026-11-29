@@ -413,6 +413,9 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   const [selectedAgent,setSelectedAgent]=useState<(typeof directAssistants)[number]['id']>('NORA')
   const [commandState,setCommandState]=useState<'idle'|'saving'|'done'|'error'>('idle')
   const [lastCommandId,setLastCommandId]=useState<string>()
+  const [eventDraft,setEventDraft]=useState<{title:string;start:string;end:string}|null>(null)
+  const [eventFeedback,setEventFeedback]=useState('')
+  const [savingEvent,setSavingEvent]=useState(false)
   const todayLabel=new Intl.DateTimeFormat('sk-SK',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Bratislava'}).format(new Date())
   const focus=projects.filter(p=>p.priority==='P0').slice(0,3)
   const today = bratislavaDay.format(new Date())
@@ -468,9 +471,27 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     } catch { setCommandState('error') }
   }
   const prepareEmailCommand=async(email:LiveBriefing['emails'][number],kind:'draft'|'event'|'attachment')=>{
-    const command=kind==='draft'?'Priprav mi draft odpovede na tento e-mail.':kind==='event'?'Vytvor z tohto e-mailu udalosť v kalendári.':'Ulož prílohy z tohto e-mailu na Google Drive.'
+    if(kind==='event'){
+      setEventDraft({title:email.subject.slice(0,300),start:'',end:''})
+      setEventFeedback('')
+      return
+    }
+    const command=kind==='draft'?'Priprav mi draft odpovede na tento e-mail.':'Ulož prílohy z tohto e-mailu na Google Drive.'
     setCommandState('saving')
     try{const saved=await submitCommand({command,contextType:'Email',contextId:email.id,channel:'Inbox Radar',agentId:'NORA'});setLastCommandId(saved.id);setCommandState('done');window.setTimeout(()=>setCommandState('idle'),2600)}catch{setCommandState('error')}
+  }
+  const submitEvent=async()=>{
+    if(!eventDraft||!eventDraft.title.trim()||!eventDraft.start||eventDraft.end<=eventDraft.start||savingEvent) return
+    setSavingEvent(true)
+    setEventFeedback('')
+    try {
+      const saved=await submitCommand({command:`Vytvoriť udalosť „${eventDraft.title.trim()}“ · ${eventDraft.start.replace('T',' ')} až ${eventDraft.end.replace('T',' ')} (Bratislava)`,
+        contextType:'EmailCalendarEvent',contextId:JSON.stringify(eventDraft),channel:'Inbox Radar',agentId:'NORA'})
+      setLastCommandId(saved.id)
+      setEventDraft(null)
+      setEventFeedback('Návrh je vo fronte. Schválenie sa zobrazí v Command Centre · '+saved.id)
+    } catch { setEventFeedback('Návrh sa nepodarilo uložiť. Skús znova.') }
+    finally { setSavingEvent(false) }
   }
   return <div className="page today-page">
     <section className="hero today-hero">
@@ -531,6 +552,16 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     <div className="command-grid">
       <section className="panel mail-panel command-mail">
         <SectionTitle eyebrow="Inbox radar" title="Neprečítané maily na kontrolu" action={<button className="text-link" onClick={()=>go('inbox')}>{live?Math.min(live.emails.length,12)+' z '+live.emails.length:'—'} <ChevronRight size={14}/></button>}/>
+        {eventDraft&&<form className="email-event-form" onSubmit={event=>{event.preventDefault();void submitEvent()}}>
+          <h3>Návrh udalosti z e-mailu</h3>
+          <label>Názov<input required maxLength={300} value={eventDraft.title} onChange={e=>setEventDraft({...eventDraft,title:e.target.value})}/></label>
+          <label>Začiatok<input required type="datetime-local" value={eventDraft.start} onChange={e=>setEventDraft({...eventDraft,start:e.target.value})}/></label>
+          <label>Koniec<input required type="datetime-local" min={eventDraft.start||undefined} value={eventDraft.end} onChange={e=>setEventDraft({...eventDraft,end:e.target.value})}/></label>
+          <small>Časy sú v pásme Bratislavy. Návrh sa zapíše do hlavného kalendára až po schválení.</small>
+          <div><button type="submit" className="button-primary" disabled={savingEvent||!eventDraft.title.trim()||!eventDraft.start||eventDraft.end<=eventDraft.start}>Zaradiť na schválenie</button>
+          <button type="button" className="button-secondary" disabled={savingEvent} onClick={()=>setEventDraft(null)}>Zavrieť návrh</button></div>
+        </form>}
+        {eventFeedback&&<p className="inbox-feedback" role="status">{eventFeedback}</p>}
         <div className={'source-notice '+(live?'connected':'')}><Mail size={15}/><span><strong>Gmail: tomas.kocner@gmail.com.</strong> Neprečítané za posledných 7 dní, bez promo, sociálnych sietí a fór.</span></div>
         {live?<div className="mail-list">{uniqueDisplayEmails(live.emails).filter(email=>(email.triageState??'INBOX')==='INBOX').slice(0,12).map(email=><article className="mail-command-row" key={email.id}><a href={email.url} target="_blank" rel="noreferrer"><span className={email.important?'mail-mark important':'mail-mark'}><Mail size={14}/></span><div><strong>{email.subject}</strong><small>{email.sender}</small><p>{emailPreviewForCard(email.preview)}</p></div><ArrowUpRight size={14}/></a><div className="mail-actions"><button onClick={()=>void prepareEmailCommand(email,'draft')}>Draft odpovede</button><button onClick={()=>void prepareEmailCommand(email,'event')}>Do kalendára</button><button onClick={()=>void prepareEmailCommand(email,'attachment')}>Príloha → Drive</button></div></article>)}{live.emails.filter(email=>(email.triageState??'INBOX')==='INBOX').length===0&&<div className="connection-empty"><span><CircleCheckBig size={18}/></span><div><strong>Inbox je čistý</strong><p>Zdroj funguje; filter kontroluje posledných 7 dní.</p></div></div>}</div>:<div className="connection-empty"><span><Mail size={18}/></span><div><strong>Načítavam pripojený Gmail</strong><p>Inbox sa po prihlásení obnoví automaticky.</p></div></div>}
       </section>

@@ -86,6 +86,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font: inherit; }
+.email-event-form { display:grid; gap:10px; margin:12px 0; padding:14px; border:1px solid hsl(var(--line)); border-radius:12px; background:hsl(var(--warm)); }
+.email-event-form h3 { margin:0; }
+.email-event-form label { display:grid; gap:4px; font-size:12px; }
+.email-event-form input { width:100%; min-width:0; padding:8px; border:1px solid hsl(var(--line)); border-radius:8px; background:white; color:inherit; }
+.email-event-form > div { display:flex; flex-wrap:wrap; gap:8px; }
 
 .rpm-brief {
   margin: 0 0 24px;
