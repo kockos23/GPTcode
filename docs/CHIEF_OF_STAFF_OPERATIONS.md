@@ -1,5 +1,10 @@
 # Chief of Staff — operations runbook
 
+## Odložené overenia
+
+- NORA: overiť reálnu fotku pozvánky v Telegrame od návrhu až po schválený zápis do Google Kalendára.
+- SARA: porovnať číslo nahratej októbrovej faktúry Orange s októbrovým záznamom v registri a jeho odkazom na PDF.
+
 ## Production data flow
 
 The dashboard reads a bounded Convex snapshot. `NORA — Chief of Staff Snapshot Sync` reads the Control Center Google Sheet through native Google OAuth at 07:05 and 17:05 Europe/Bratislava and writes it to the authenticated endpoint `/integrations/n8n/chief-of-staff/snapshot`.
