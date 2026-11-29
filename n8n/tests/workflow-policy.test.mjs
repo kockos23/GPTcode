@@ -1,6 +1,41 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { isEventInstant } from '../../scripts/nora-photo-date-validation.mjs'
+import { selectRpmPlan } from '../../scripts/upgrade-rpm-selection.mjs'
+import { renderRpmCard } from '../../scripts/rpm-card-renderer.mjs'
+
+test('NORA photo requires a real calendar date and an explicit offset', () => {
+  assert.equal(isEventInstant('2028-02-29T10:00+01:00'), true)
+  for (const invalid of ['2026-02-29T10:00+01:00', '2026-04-31T10:00Z', '2026-11-29T24:00Z', '2026-11-29T10:00', null]) {
+    assert.equal(isEventInstant(invalid), false, String(invalid))
+  }
+})
+
+test('RPM skips completed tasks, chooses one outcome and detects real overlaps', () => {
+  const day = '2026-11-29'
+  const first = { title:'Planning', start:day+'T09:00Z', end:day+'T10:00Z' }
+  const calendar = [first, {...first, calendarId:'duplicate'}, {title:'Review',start:day+'T09:30Z',end:day+'T10:30Z'},
+    {title:'Next',start:day+'T10:30Z',end:day+'T11:00Z'}]
+  const snapshot = {
+    calendar,
+    tasks:[{title:'Completed',deadline:day,status:'HOTOVO'}, {title:'Due today',deadline:'29. 11. 2026',status:'NOVÉ'}],
+    commands:[{command:'Confirm draft',status:'WAITING_APPROVAL'}],
+  }
+  const plan = () => selectRpmPlan(snapshot,day,d=>d.toISOString().slice(0,10),d=>d.toISOString().slice(11,16))
+  assert.equal(plan().outcome[0], 'Due today')
+  assert.equal(plan().events.length, 3)
+  assert.equal(plan().conflicts.length, 1)
+  snapshot.tasks.pop()
+  assert.equal(plan().outcome[0], 'Confirm draft')
+})
+
+test('RPM renders an indexed PNG within Telegram image dimensions', () => {
+  const png = renderRpmCard('Dobré ráno\nNORA · 2026-11-29\n\nDnešné výsledky\nVýsledok: Plán\n\nDnes v kalendári\n10:30 – 11:00', {})
+  assert.equal(png.subarray(1,4).toString(), 'PNG')
+  assert.equal(png.readUInt32BE(16), 840)
+  assert.ok(png.readUInt32BE(20) > 400 && png.readUInt32BE(20) < 2000)
+})
 
 const workflow = JSON.parse(
   fs.readFileSync(new URL('../workflows/sara-v2-direct-google.pilot.json', import.meta.url), 'utf8'),
