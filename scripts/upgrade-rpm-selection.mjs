@@ -13,6 +13,8 @@ export function selectRpmPlan(snapshot, today, localDay, clock) {
     .map(item => ({...item, due:deadline(item.deadline)}))
     .filter(item => item.due && item.due <= today)
     .sort((a,b) => Number(a.due !== today)-Number(b.due !== today) || rank(a.priority)-rank(b.priority) || a.due.localeCompare(b.due))
+  const portfolioDecision = (snapshot.decisions ?? []).filter(item=>clean(item.command))
+    .sort((a,b)=>(deadline(a.deadline)||"9999-12-31").localeCompare(deadline(b.deadline)||"9999-12-31"))[0]
   const decision = (snapshot.commands ?? []).find(item => clean(item.command) &&
     /^(WAITING_APPROVAL|CAKA NA SCHVALENIE|CAKA NA ROZHODNUTIE)$/.test(status(item.status)))
   const project = (snapshot.workQueue ?? []).filter(item => item.projectId && clean(item.title) && rank(item.priority)<2 &&
@@ -44,6 +46,7 @@ export function selectRpmPlan(snapshot, today, localDay, clock) {
   const task = tasks[0]
   let outcome = []
   if (task?.due === today) outcome = [clean(task.title),"Splniť dnešný termín.","Otvor úlohu a vyhraď si čas na dokončenie."]
+  else if (portfolioDecision) outcome = [clean(portfolioDecision.command),"Projekt čaká na tvoje rozhodnutie.","Otvor Rozhodnutia a vyber ďalší postup."]
   else if (decision) outcome = [clean(decision.command),"Ďalší krok čaká na tvoje schválenie.","Otvor Command Center a rozhodni o návrhu."]
   else if (task) outcome = [clean(task.title),"Termín "+task.due+" už uplynul.","Otvor úlohu a urči najbližší krok."]
   else if (project) outcome = [clean(project.title),"Je to otvorený krok prioritného projektu.","Otvor projekt a začni týmto krokom."]
@@ -63,15 +66,22 @@ if (process.argv.includes("--apply") || process.argv.includes("--check-live")) {
   }
   const workflow = await request()
   const node = workflow.nodes.find(n=>n.name==="RPM — zostav ranný briefing")
+  const sync = workflow.nodes.find(n=>n.name==="Convex — synchronizuj Chief of Staff")
   const code = node?.parameters.jsCode ?? ""
-  const start = code.indexOf("const events = snapshot.calendar")
+  const start = [code.indexOf("const {events,timed,conflicts,outcome} ="),code.indexOf("const events = snapshot.calendar")]
+    .filter(index=>index>=0).sort((a,b)=>a-b)[0] ?? -1
   const end = code.indexOf("state.rpmSentDate = today;")
-  if (!workflow.active || start<0 || end<=start || !code.includes("const picture = (")) throw new Error("Unexpected RPM workflow layout")
+  if (!workflow.active || start<0 || end<=start || !code.includes("const picture = (") ||
+      !String(sync?.parameters.url).endsWith("/integrations/n8n/chief-of-staff/snapshot")) throw new Error("Unexpected RPM workflow layout")
+  sync.parameters.url += "?rpm=1"
   node.parameters.jsCode = code.slice(0,start)+`
-const {events,timed,conflicts,outcome} = (${selectRpmPlan.toString()})(snapshot,today,d=>dateFormat.format(d),d=>clock.format(d));
+const rpm = $json.rpm || {};
+const planning = {calendar:snapshot.calendar,tasks:rpm.tasks,commands:rpm.approvals,decisions:rpm.decisions,workQueue:rpm.projects};
+const {events,timed,conflicts,outcome} = (${selectRpmPlan.toString()})(planning,today,d=>dateFormat.format(d),d=>clock.format(d));
 const lines = ['Dobré ráno, Tomáš','NORA · '+today,'','Dnešné výsledky'];
 if (outcome.length) lines.push('Výsledok: '+outcome[0],'Dôvod: '+outcome[1],'Akcia: '+outcome[2]);
 else lines.push('Vyber si jeden konkrétny výsledok na dnes.');
+if (!$json.rpm) lines.push('Aktuálne úlohy a rozhodnutia sa nepodarilo načítať.');
 lines.push('','Dnes v kalendári',...conflicts);
 for (const event of events.slice(0,5)) {
   const time = event.allDay ? 'Celý deň' : clock.format(new Date(event.from))+

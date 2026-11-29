@@ -52,6 +52,11 @@ async function authorizedN8n(request: Request): Promise<boolean> {
   const configuredSecret = process.env.N8N_INTEGRATION_SECRET
   const authorization = request.headers.get("authorization") ?? ""
   if (configuredSecret && constantTimeTextEqual(authorization, `Bearer ${configuredSecret}`)) return true
+  return authorizedOwnerN8n(request)
+}
+
+async function authorizedOwnerN8n(request: Request): Promise<boolean> {
+  const authorization = request.headers.get("authorization") ?? ""
   if (!authorization.startsWith("Bearer ")) return false
   const suppliedDigest = await sha256Hex(authorization.slice("Bearer ".length))
   return constantTimeTextEqual(suppliedDigest, OWNER_N8N_SECRET_SHA256)
@@ -344,7 +349,10 @@ http.route({
   path: "/integrations/n8n/chief-of-staff/snapshot",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    if (!await authorizedN8n(request)) return Response.json({ ok: false, code: "UNAUTHORIZED" }, { status: 401 })
+    const includeRpm = new URL(request.url).searchParams.get("rpm") === "1"
+    if (!await (includeRpm ? authorizedOwnerN8n(request) : authorizedN8n(request))) {
+      return Response.json({ ok: false, code: "UNAUTHORIZED" }, { status: 401 })
+    }
     const body = await request.json().catch(() => null) as null | Record<string, unknown>
     const collections = ["calendar", "emails", "agents", "workQueue", "tasks", "commands"] as const
     if (!body || collections.some(key => !Array.isArray(body[key]) || (body[key] as unknown[]).length > 500)) {
@@ -358,6 +366,10 @@ http.route({
       workQueue: body.workQueue, tasks: body.tasks, commands: body.commands,
       sourceErrors, syncedAt: typeof body.syncedAt === "number" ? body.syncedAt : Date.now(),
     })
+    if (includeRpm) {
+      return Response.json({ ...result, rpm: await ctx.runQuery(internal.chiefOfStaff.getRpmCandidates, {}) },
+        { headers: { "cache-control": "no-store" } })
+    }
     return Response.json(result)
   }),
 })

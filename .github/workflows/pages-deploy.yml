@@ -44,9 +44,15 @@ jobs:
           VITE_ENABLE_MACALY_GOOGLE: "false"
           VITE_ENABLE_MACALY_BRIDGE: "false"
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
+        id: pages_artifact
         with:
+          name: github-pages
           path: .output/public
+      - name: Verify Pages artifact upload
+        env:
+          PAGES_ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        run: test -n "$PAGES_ARTIFACT_ID"
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

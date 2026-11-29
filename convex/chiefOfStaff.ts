@@ -50,6 +50,29 @@ export async function readTaskList(ctx: QueryCtx, snapshotTasks: unknown) {
   })), ...sheetTasks].slice(0, MAX_COLLECTION)
 }
 
+export const getRpmCandidates = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const snapshot = await ctx.db.query("chiefOfStaffSnapshots")
+      .withIndex("by_cache_key", query => query.eq("cacheKey", "primary")).unique()
+    const [tasks, projects, decisions, approvals] = await Promise.all([
+      readTaskList(ctx, snapshot?.tasks),
+      ctx.db.query("chiefOfStaffProjects").take(100),
+      ctx.db.query("chiefOfStaffDecisions").take(200),
+      ctx.db.query("chiefOfStaffCommands").withIndex("by_status_created_at", query => query.eq("status", "WAITING_APPROVAL")).take(20),
+    ])
+    return {
+      tasks: tasks.map(task => ({title:String(task.title ?? ""), deadline:String(task.deadline ?? ""),
+        priority:String(task.priority ?? ""),status:String(task.status ?? "")})),
+      projects: projects.filter(project => project.status === "Aktívny" && ["P0","P1"].includes(project.priority))
+        .map(project=>({title:project.nextAction,projectId:project.projectId,priority:project.priority,status:"READY"})),
+      decisions: decisions.filter(decision => decision.status === "Čaká na Tomáša")
+        .map(decision=>({command:decision.question,status:"ČAKÁ NA ROZHODNUTIE",deadline:decision.deadline})),
+      approvals: approvals.map(command=>({command:command.command,status:command.status})),
+    }
+  },
+})
+
 export const getSnapshot = internalQuery({
   args: {},
   returns: v.union(v.null(), v.object({
