@@ -5,6 +5,7 @@ import { isEventInstant } from '../../scripts/nora-photo-date-validation.mjs'
 import { selectRpmPlan } from '../../scripts/upgrade-rpm-selection.mjs'
 import { renderRpmCard } from '../../scripts/rpm-card-renderer.mjs'
 import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
+import { eventCoversBratislavaDay } from '../../scripts/bratislava-calendar-day.mjs'
 
 test('approved calendar event has a stable provider ID and rejects ambiguous Bratislava times', () => {
   const event = (start,end) => buildCalendarEvent({commandId:'CMD123456',contextId:JSON.stringify({title:'Review',start,end})})
@@ -41,6 +42,52 @@ test('RPM skips completed tasks, chooses one outcome and detects real overlaps',
   assert.equal(plan().conflicts.length, 1)
   snapshot.tasks.pop()
   assert.equal(plan().outcome[0], 'Confirm draft')
+})
+
+test('all-day events stay inside their Bratislava dates', () => {
+  const holiday = { title: 'Sviatok', start: '2026-12-04', end: '2026-12-05', allDay: true }
+  assert.equal(eventCoversBratislavaDay(holiday, '2026-12-04'), true)
+  assert.equal(eventCoversBratislavaDay(holiday, '2026-12-05'), false)
+  const trip = { start: '2026-12-04', end: '2026-12-07', allDay: true }
+  assert.equal(eventCoversBratislavaDay(trip, '2026-12-06'), true)
+  assert.equal(eventCoversBratislavaDay(trip, '2026-12-07'), false)
+  const evening = { start: '2026-12-04T22:00:00+01:00', end: '2026-12-04T23:00:00+01:00', allDay: false }
+  assert.equal(eventCoversBratislavaDay(evening, '2026-12-04'), true)
+  assert.equal(eventCoversBratislavaDay(evening, '2026-12-05'), false)
+  const overnight = { start: '2026-07-01T23:30:00+02:00', end: '2026-07-02T00:30:00+02:00', allDay: false }
+  assert.equal(eventCoversBratislavaDay(overnight, '2026-07-01'), true)
+  assert.equal(eventCoversBratislavaDay(overnight, '2026-07-02'), true)
+  assert.equal(eventCoversBratislavaDay({ start: 'not-a-date', end: '2026-12-05T10:00:00+01:00' }, '2026-12-05'), false)
+})
+
+test('a confirmed calendar event is not stored with a failure message', () => {
+  const script = fs.readFileSync(new URL('../../scripts/provision-command-worker.mjs', import.meta.url), 'utf8')
+  const line = script.split('\n').find(item => item.includes('Complete — calendar event'))
+  const body = line?.match(/post\(`[^`]+`,`([^`]+)`\)/)?.[1]
+  assert.ok(body)
+  assert.doesNotMatch(body, /\}\}/)
+  const evaluate = new Function('$json', '$', `return ${body}`)
+  const linked = commandId => () => ({ item: { json: { commandId } } })
+  const confirmed = evaluate({
+    status: 'confirmed',
+    htmlLink: 'https://www.google.com/calendar/event?eid=abc',
+    extendedProperties: { private: { noraCommandId: 'CMD123' } },
+  }, linked('CMD123'))
+  assert.equal(confirmed.outcome, 'DONE')
+  assert.equal(confirmed.error, undefined)
+  assert.equal(JSON.parse(JSON.stringify(confirmed)).error, undefined)
+  assert.match(confirmed.result, /^Udalosť je v kalendári: /)
+  const missing = evaluate({ error: { code: 404, message: 'Not Found' } }, linked('CMD123'))
+  assert.equal(missing.outcome, 'FAILED')
+  assert.equal(missing.error, 'Google Kalendár nepotvrdil vytvorenie udalosti.')
+  const rejected = evaluate({
+    status: 'cancelled',
+    htmlLink: 'https://www.google.com/calendar/event?eid=abc',
+    extendedProperties: { private: { noraCommandId: 'CMD123' } },
+  }, linked('CMD123'))
+  assert.equal(rejected.outcome, 'FAILED')
+  assert.equal(rejected.result, undefined)
+  assert.equal(rejected.error, 'Google Kalendár nepotvrdil vytvorenie udalosti.')
 })
 
 test('RPM renders an indexed PNG within Telegram image dimensions', () => {
