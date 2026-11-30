@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { buildCalendarCompletion } from '../../scripts/calendar-command-payload.mjs'
 
 const source = fs.readFileSync(new URL('../../scripts/build-nora-calendar-workflow.mjs', import.meta.url), 'utf8')
 
@@ -31,6 +32,25 @@ test('nested photo request schema does not close the n8n expression prematurely'
   const request = JSON.parse(new Function('$json', `return ${expression.slice(3, -2)}`)({ image }))
   assert.deepEqual(request.text, body.text)
   assert.equal(request.input[0].content[0].image_url, image)
+})
+
+test('calendar completion reports success without an error and rejects unrelated or cancelled events', () => {
+  const command = { commandId: 'nora-fixture', attempt: 2 }
+  const event = {
+    extendedProperties: { private: { noraCommandId: command.commandId } },
+    status: 'confirmed', htmlLink: 'https://calendar.google.com/calendar/event?eid=fixture',
+  }
+  const payload = JSON.parse(JSON.stringify(buildCalendarCompletion(command, event)))
+  assert.deepEqual(payload, {
+    commandId: command.commandId, attempt: 2, worker: 'NORA_COMMAND_WORKER',
+    outcome: 'DONE', result: 'Udalosť je v kalendári: ' + event.htmlLink,
+  })
+  for (const failedEvent of [{ ...event, extendedProperties: {} }, { ...event, status: 'cancelled' }]) {
+    const failed = buildCalendarCompletion(command, failedEvent)
+    assert.equal(failed.outcome, 'FAILED')
+    assert.equal(failed.result, undefined)
+    assert.match(failed.error, /nepotvrdil/)
+  }
 })
 
 test('relative dates receive a live Bratislava clock and moves preserve duration', () => {

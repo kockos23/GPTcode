@@ -26,3 +26,15 @@ export function buildCalendarEvent(command) {
     extendedProperties:{private:{noraCommandId:commandId}},
   }
 }
+
+export function buildCalendarCompletion(command, event) {
+  const verified = event.extendedProperties?.private?.noraCommandId === command.commandId && event.status !== "cancelled"
+  return {
+    commandId: command.commandId,
+    worker: "NORA_COMMAND_WORKER",
+    attempt: command.attempt,
+    outcome: verified ? "DONE" : "FAILED",
+    result: verified && event.htmlLink ? "Udalosť je v kalendári: " + event.htmlLink : undefined,
+    error: verified ? undefined : "Google Kalendár nepotvrdil vytvorenie udalosti.",
+  }
+}
