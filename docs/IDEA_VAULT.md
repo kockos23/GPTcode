@@ -8,7 +8,7 @@ VERA je agentka, ktorej cez Telegram pošleš čokoľvek, čo ťa zaujme: odkaz,
 Telegram bot ──> n8n „IDEA VAULT — Telegram intake“
                   │  1. overí, že správa je z tvojho chatu
                   │  2. načíta tvoj profil + opakujúce sa témy z Convex
-                  │  3. súbor: stiahne ho, archivuje originál do Drive
+  │  3. súbor: stiahne ho, uloží originál do úložiska Convex
                   │       hlasovka → prepis (gpt-4o-transcribe)
                   │       fotka/screenshot, PDF → priamo do AI ako obrázok/súbor
                   │     odkaz: stiahne stránku a vytiahne text
@@ -55,24 +55,22 @@ V dashboarde **Nápady → Môj profil** upravíš oblasti, aktívne projekty, c
 
 1. **Telegram bot**: v @BotFather vytvor bota (`/newbot`), napr. „Idea Vault“. Token ulož iba do n8n ako credential *Telegram API* („Idea Vault bot“). Svoje chat ID zistíš tak, že botovi napíšeš a pozrieš prvý beh triggeru v n8n (`message.chat.id`).
 2. **Convex**: nasaď schému a funkcie z Macaly. Vygeneruj náhodný token (`openssl rand -hex 32`) a do prostredia Convex ulož iba jeho odtlačok `IDEA_VAULT_INGEST_TOKEN_SHA256` (`printf %s "$TOKEN" | sha256sum`).
-3. **Drive**: vytvor priečinok napr. `Idea Vault/Originály` a skopíruj jeho ID.
-4. **n8n credentials**:
+3. **n8n credentials**:
    - *Header Auth* „Idea Vault Convex“: meno `Authorization`, hodnota `Bearer <token>`.
-   - existujúce *OpenAI* a *Google Drive* credentials.
-5. **Import workflowov** z `n8n/workflows/idea-vault-*.pilot.json`. Nahraď placeholdery:
+   - existujúce *OpenAI* credential.
+4. **Import workflowov** z `n8n/workflows/idea-vault-*.pilot.json`. Nahraď placeholdery:
    - `REPLACE_WITH_CONVEX_SITE_URL` → `CONVEX_SITE_URL` (končí `.convex.site`),
-   - `REPLACE_WITH_OWNER_TELEGRAM_CHAT_ID` → tvoje chat ID,
-   - `REPLACE_WITH_IDEA_VAULT_DRIVE_FOLDER_ID` → ID priečinka z kroku 3.
-   Potom pri každom Telegram, HTTP, OpenAI a Drive node vyber credential.
-6. **Pilot** (workflowy sú v exporte neaktívne):
+   - `REPLACE_WITH_OWNER_TELEGRAM_CHAT_ID` → tvoje chat ID.
+   Potom pri príslušných Telegram a HTTP uzloch vyber Telegram, Convex alebo OpenAI credential.
+5. **Pilot** (workflowy sú v exporte neaktívne):
    1. aktivuj intake workflow a pošli botovi text s myšlienkou,
    2. odkaz na článok,
    3. screenshot,
    4. PDF,
    5. hlasovku s nápadom,
    6. tú istú správu prepošli znova a over, že nevznikol duplikát.
-   Skontroluj odpoveď bota, záznam v dashboarde a originál v Drive.
-7. Digest workflow najprv spusti manuálne a až potom ho aktivuj.
+   Skontroluj odpoveď bota, záznam v dashboarde a odkaz na pôvodný súbor z Convexu.
+6. Digest workflow najprv spusti manuálne a až potom ho aktivuj.
 
 ## Komentár, zadanie a originály
 

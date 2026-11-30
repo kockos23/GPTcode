@@ -13,7 +13,8 @@ Chief of Staff uses one durable Agent Handoff Bus instead of copying whole chats
 | Cursor | interactive edits and visual repository work | Git + handoff CLI | project rule and protocol ready |
 | Grok in Cursor | alternative coding/review model | same Cursor adapter as `CURSOR_GROK` | protocol ready |
 | standalone Grok Bot | research/review tasks without repository credentials | restricted remote MCP endpoint | MCP endpoint ready; connector setup remains |
-| ChatGPT | interactive strategy, writing and general analysis | manual handoff initially; API only with a separate OpenAI API account | planned |
+| ChatGPT Work and dots | operator-led status review across NORA, SARA and VERA | local operations skill | local implementation ready; requires skill access in the owner's app |
+| ChatGPT Workspace Agents | aggregate-only operations brief | manual API trigger with scoped Workspace Agent token | request and receipt tested locally; published agent and live execution pending |
 | Claude web/app | interactive long-form analysis and critique | manual handoff initially; API only with a separate Anthropic API account | planned |
 | Perplexity | cited web research and source discovery | manual handoff initially; API only with a separate Perplexity API account | planned |
 
