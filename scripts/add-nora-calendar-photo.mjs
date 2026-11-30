@@ -90,7 +90,7 @@ const body = {
 add(names[3], "httpRequest", 4.2, {
   url: "https://api.openai.com/v1/responses", method: "POST", authentication: "predefinedCredentialType",
   nodeCredentialType: "openAiApi", sendBody: true, specifyBody: "json",
-  jsonBody: `={{ JSON.stringify({...(${JSON.stringify(body)}), input:[{role:'user',content:[{type:'input_image',image_url:$json.image,detail:'high'}]}]}) }}`,
+  jsonBody: `={{ JSON.stringify({...(${JSON.stringify(body, null, 2)}), input:[{role:'user',content:[{type:'input_image',image_url:$json.image,detail:'high'}]}]}) }}`,
   options: {timeout: 60000},
 }, 1660, { openAiApi: openAi })
 add(names[4], "code", 2, {jsCode:validatePhotoCode},1880)
