@@ -1,9 +1,9 @@
 # Chief of Staff — operations runbook
 
-## Odložené overenia
+## Kalendárové piloty NORA z 30. novembra 2026
 
-- NORA: overiť reálnu fotku pozvánky v Telegrame od návrhu až po schválený zápis do Google Kalendára.
-- NORA: overiť schválený zápis udalosti z webového návrhu samostatne od Telegramu.
+- **Telegram.** NORA prečítala testovaciu fotku pozvánky a poslala návrh na 2. decembra o 14:00–14:15 SEČ. Po potvrdení vlastníkom kontrola hlavného Google Kalendára našla presne jednu potvrdenú udalosť v danom termíne.
+- **Web.** Návrh z Inbox Radar prešiel schválením vlastníka v Command Centre. Fronta v Convexe uviedla stav `DONE`. Kontrola hlavného Google Kalendára našla presne jednu potvrdenú udalosť prepojenú s týmto príkazom na 2. decembra o 14:30–14:45 SEČ.
 
 Októbrová faktúra Orange bola 30. 11. 2026 spárovaná s riadkom v registri pomocou kontrolných súčtov oboch PDF. Číslo faktúry bolo overené v registri.
 
