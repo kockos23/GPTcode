@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { makeFunctionReference } from 'convex/server'
 import { useAction, useMutation, useQuery } from 'convex/react'
+import { eventCoversBratislavaDay } from '../../scripts/bratislava-calendar-day.mjs'
 import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
@@ -443,13 +444,8 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     : !live ? 'Čakám na prehľad'
     : live.sourceErrors.length ? 'Niektoré zdroje hlásia chybu · '+lastSync
     : freshCalendar ? 'Posledná synchronizácia · '+lastSync : 'Starší prehľad · posledná synchronizácia '+lastSync
-  const todayEvents = (freshCalendar ? live.calendar : []).filter(event=>{
-    const start = new Date(event.start)
-    const end = new Date(event.end)
-    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return false
-    const lastInstant = new Date(Math.max(start.getTime(), end.getTime() - 1))
-    return bratislavaDay.format(start) <= today && bratislavaDay.format(lastInstant) >= today
-  }).sort((a,b)=>Number(b.allDay)-Number(a.allDay) || Date.parse(a.start)-Date.parse(b.start))
+  const todayEvents = (freshCalendar ? live.calendar : []).filter(event => eventCoversBratislavaDay(event, today))
+    .sort((a,b)=>Number(b.allDay)-Number(a.allDay) || Date.parse(a.start)-Date.parse(b.start))
   const liveEvents=live?.calendar.map(item=>{
     const start=new Date(item.start)
     return {
@@ -702,14 +698,8 @@ function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
   const calendars=Array.from(new Map((live?.calendar??[]).map(item=>[item.calendarId??'primary',item.calendarName??'Hlavný kalendár'])).entries())
   const events=(live?.calendar??[])
     .filter(item=>calendarFilter==='ALL'||(item.calendarId??'primary')===calendarFilter)
+    .filter(item=>eventCoversBratislavaDay(item, activeDate))
     .map(item=>({...item,startDate:new Date(item.start),endDate:new Date(item.end)}))
-    .filter(item=>{
-      const start=item.startDate.getTime()
-      const end=item.endDate.getTime()
-      if (!Number.isFinite(start)) return false
-      const last=new Date(Number.isFinite(end)?Math.max(start,end-1):start)
-      return bratislavaDay.format(item.startDate)<=activeDate && bratislavaDay.format(last)>=activeDate
-    })
     .sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.startDate.getTime()-b.startDate.getTime())
   const selected=events.find(event=>event.id===selectedId)??events[0]
   const activeDay=new Date(activeDate+'T12:00:00Z')
