@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { auditIntegrations } from '../../.agents/skills/chief-of-staff-operations/audit.mjs'
-import { buildOperationsTrigger, triggerOperationsAgent } from '../../scripts/trigger-workspace-operations-agent.mjs'
+import { auditIntegrations, formatOperationsBriefing } from '../../.agents/skills/chief-of-staff-operations/audit.mjs'
+import { buildOperationsTrigger, getOperationsRunStatus, triggerOperationsAgent } from '../../scripts/trigger-workspace-operations-agent.mjs'
 
 const capturedAt = '2026-11-30T07:36:46.099Z'
 const workflow = (id, name, properties = {}) => ({ id, name, active: true, versionMatches: true, ...properties })
@@ -32,6 +32,16 @@ test('inventory distinguishes historical errors, missing evidence and version dr
   assert.throws(() => auditIntegrations({ ...inventory, workflows: [inventory.workflows[0], inventory.workflows[0]] }), /duplicate/)
 })
 
+test('local briefing reports aggregate counts and omits source workflow names', () => {
+  const summary = auditIntegrations(inventory, { summaryOnly: true })
+  const brief = formatOperationsBriefing({ ...summary, findings: [{ workflow: 'private title' }] })
+  assert.match(brief, /2026-11-30T07:36:46\.099Z/)
+  assert.match(brief, /\| NORA \| 1 \| 1 \| 0 \| 1 \| 1 \| 0 \|/)
+  assert.match(brief, /\| VERA \| 1 \| 0 \| 1 \| 0 \| 1 \| 0 \|/)
+  assert.doesNotMatch(brief, /private title/)
+  assert.throws(() => formatOperationsBriefing({ ...summary, domains: {} }), /valid aggregate/)
+})
+
 test('Workspace Agents receive stable, aggregate-only submissions', async () => {
   const preview = buildOperationsTrigger(inventory)
   assert.doesNotMatch(preview.body.input, /private title|n8n\.example|payload/)
@@ -47,18 +57,52 @@ test('Workspace Agents receive stable, aggregate-only submissions', async () => 
       assert.equal(request.redirect, 'error')
       assert.equal(request.headers.Authorization, 'Bearer test-fixture-token')
       assert.equal(request.headers['Idempotency-Key'], preview.idempotencyKey)
+      assert.equal(request.headers['OpenAI-Beta'], 'workspace_agent_runs=v1')
       assert.deepEqual(JSON.parse(request.body), preview.body)
-      return Response.json({ conversation_url: 'https://chatgpt.com/c/test-run' }, { status: 202 })
+      return Response.json({ conversation_url: 'https://chatgpt.com/c/test-run', agent_trigger_run_id: 'apirun_fixture' }, { status: 202 })
     },
   }
-  assert.equal((await triggerOperationsAgent(inventory, options)).status, 'accepted')
+  assert.deepEqual(await triggerOperationsAgent(inventory, options), {
+    status: 'accepted', conversationUrl: 'https://chatgpt.com/c/test-run', idempotencyKey: preview.idempotencyKey, runId: 'apirun_fixture',
+  })
+  assert.deepEqual(await triggerOperationsAgent(inventory, {
+    ...options, request: async () => Response.json({ conversation_url: null, agent_trigger_run_id: 'apirun_fixture' }, { status: 202 }),
+  }), { status: 'accepted', conversationUrl: null, idempotencyKey: preview.idempotencyKey, runId: 'apirun_fixture' })
   await assert.rejects(triggerOperationsAgent(inventory, {
     ...options, request: async () => new Response('private upstream diagnostic', { status: 403 }),
   }), { message: 'Workspace Agent rejected the trigger (HTTP 403)' })
   await assert.rejects(triggerOperationsAgent(inventory, {
+    ...options, request: async () => new Response('private upstream diagnostic', {
+      status: 409, headers: { 'x-request-id': 'request-fixture' },
+    }),
+  }), { message: 'Workspace Agent rejected the trigger (HTTP 409) [request ID request-fixture] Check the agent activity before retrying.' })
+  await assert.rejects(triggerOperationsAgent(inventory, {
     ...options, request: async () => Response.json({ conversation_url: 'https://chatgpt.com.evil.test/c/run' }, { status: 202 }),
   }), /unexpected conversation URL/)
   await assert.rejects(triggerOperationsAgent(inventory, { ...options, triggerId: 'agtch_../bad' }), /Set WORKSPACE/)
+})
+
+test('Workspace Agent status checks only read the specified run and expose a bounded error category', async () => {
+  const run = { id: 'apirun_fixture', api_trigger_id: 'agtch_fixture', status: 'failed', error: { code: 'internal_error', message: 'Private diagnostic' } }
+  const options = {
+    triggerId: run.api_trigger_id,
+    accessToken: 'test-fixture-token',
+    request: async (url, request) => {
+      assert.equal(url, 'https://api.chatgpt.com/v1/workspace_agents/agtch_fixture/runs/apirun_fixture')
+      assert.equal(request.method, 'GET')
+      assert.equal(request.headers.Authorization, 'Bearer test-fixture-token')
+      assert.equal(request.redirect, 'error')
+      assert.equal(request.body, undefined)
+      return Response.json(run)
+    },
+  }
+  assert.deepEqual(await getOperationsRunStatus(run.id, options), {
+    runId: run.id, status: 'failed', errorCode: 'internal_error',
+  })
+  await assert.rejects(getOperationsRunStatus('apirun_../bad', options), /Expected a Workspace Agent run ID/)
+  await assert.rejects(getOperationsRunStatus(run.id, {
+    ...options, request: async () => Response.json({ ...run, api_trigger_id: 'agtch_different' }),
+  }), /unexpected run status/)
 })
 
 test('SARA completes a paid no-op and still plans other commands in the same batch', () => {

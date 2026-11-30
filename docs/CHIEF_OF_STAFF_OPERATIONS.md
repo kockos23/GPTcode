@@ -22,7 +22,7 @@ Until the first successful production sync, the old Macaly/Composio read path re
 - `NORA — Chief of Staff Snapshot Sync`: Control Center snapshot at 07:05 and 17:05.
 - `NORA — Chief of Staff Health Monitor`: freshness check at 07:45 and 17:45.
 - Both workflows use NORA's dedicated error monitor `kGkyEMhtp7qdGtFI`, keep error executions, discard successful payloads and have a 15-minute timeout.
-- Keep both inactive until the matching Convex endpoints have been deployed.
+- Both are active in production. For a new environment, keep them inactive until the matching Convex endpoints have been deployed.
 
 The health endpoint returns HTTP 503 when no snapshot exists or its last source sync is more than 26 hours old. This intentionally fails the n8n health execution so NORA sends an alert.
 
@@ -53,3 +53,10 @@ WOF Events restore requires a verified identity in the Archive mailbox. The comm
 - Gmail pilot vytvoril jeden koncept zo syntetického vstupu so simulovanou odpoveďou modelu. Druhý pilot overil skutočnú odpoveď modelu a zostavenie Gmail MIME zo syntetického vstupu bez ďalšieho zápisu do schránky. Vlastnícky tok od zadania príkazu v dashboarde po stav príkazu v Convexe je samostatné overenie.
 - Čítanie Gmailu, Sheets a Kalendára cez pripojenia NORA a čítanie Drive a Sheets cez pripojenia SARA vrátilo HTTP 200. Kontroly zdravia NORA aj SARA vrátili HTTP 200. SARA hlásila nula problémov a register bol aktualizovaný o 07:27. Posledný bankový import v Convexe bol zo 17. novembra. V nakonfigurovaných priečinkoch Drive nebol po tomto importe upravený žiadny CSV ani PDF výpis podľa rovnakého filtra, aký používa produkčný import.
 - Jednorazové workflowy použité na overenie sú neaktívne. Historické chyby ostávajú v histórii.
+
+### Stav po ďalšej kontrole o 16:03 SEČ
+
+- **NORA.** Convex vrátil HTTP 200 a snapshot z 07:05:07 SEČ s nulou chýb zdrojov. Čítanie cez rovnaké pripojenia ku Gmailu, Sheets a Kalendáru vrátilo HTTP 200.
+- **SARA.** Convex vrátil HTTP 200, register z 07:27:01 SEČ a nulu čakajúcich, spracovávaných aj zlyhaných príkazov. Čítanie Drive a Sheets vrátilo HTTP 200. Posledný bankový import zostal zo 17. novembra. Posledné uložené chyby sú historické. Nastavenia workflowov z tejto skupiny vypínajú ukladanie úspešných behov.
+- **VERA.** Týždenný digest má uložený úspech z 30. novembra o 07:40 a Telegram intake z 26. novembra o 11:42 SEČ. Kontrola produkčných endpointov 30. novembra o 13:28 SEČ vrátila HTTP 401 bez tokenu a HTTP 200 s tokenom.
+- Jednorazový kontrolný workflow NORA a SARA vykonal sedem požiadaviek GET, uložil jeden úspešný beh a po kontrole bol deaktivovaný.
