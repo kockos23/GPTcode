@@ -121,4 +121,10 @@ test('NORA builds the Gmail prompt and a draft with a valid MIME body separator'
   const mime = Buffer.from(draft.raw, 'base64url').toString()
   assert.match(mime, /^To: reply@example\.test\r\nSubject: Re: Stretnutie/)
   assert.match(mime, /In-Reply-To: <reply-1@example\.test>\r\n\r\nĎakujem\.\r\nPlatí\.$/)
+  const createDraft = script.split('\n').find(line => line.includes('http("Gmail — create draft"'))
+  const expression = createDraft?.match(/jsonBody:"=\{\{(.*?)\}\}"/)?.[1]
+  assert.ok(expression)
+  assert.doesNotMatch(expression, /\}\}/, 'Adjacent braces in the body close the n8n expression prematurely')
+  const body = new Function('$json', 'return ' + expression)(draft)
+  assert.deepEqual(JSON.parse(body), { message: { raw: draft.raw } })
 })

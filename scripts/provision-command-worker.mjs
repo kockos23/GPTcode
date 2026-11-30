@@ -116,7 +116,7 @@ catch(error){return {json:{...command,valid:'no',validationError:error.message}}
   code("Prepare draft prompt",[1810,-20],prepareDraftCode),
   http("OpenAI — write draft",[2040,-20],{method:"POST",url:"https://api.openai.com/v1/responses",authentication:"predefinedCredentialType",nodeCredentialType:"openAiApi",sendBody:true,specifyBody:"json",jsonBody:"={{ JSON.stringify($json.requestBody) }}",options:{timeout:60000}},openAiCredentials),
   code("Prepare Gmail draft",[2270,-20],prepareGmailCode),
-  http("Gmail — create draft",[2500,-20],{method:"POST",url:"https://gmail.googleapis.com/gmail/v1/users/me/drafts",authentication:"predefinedCredentialType",nodeCredentialType:"gmailOAuth2",sendBody:true,specifyBody:"json",jsonBody:"={{ JSON.stringify({message:{raw:$json.raw}}) }}",options:{timeout:30000}},gmailCredentials),
+  http("Gmail — create draft",[2500,-20],{method:"POST",url:"https://gmail.googleapis.com/gmail/v1/users/me/drafts",authentication:"predefinedCredentialType",nodeCredentialType:"gmailOAuth2",sendBody:true,specifyBody:"json",jsonBody:"={{ JSON.stringify({ message: { raw: $json.raw } }) }}",options:{timeout:30000}},gmailCredentials),
   http("Complete — draft ready",[2730,-20],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$('Prepare Gmail draft').item.json.command.commandId,worker:'NORA_COMMAND_WORKER',attempt:$('Prepare Gmail draft').item.json.command.attempt,outcome:'DONE',result:'Draft odpovede bol vytvorený v Gmaili. Draft ID: '+String($json.id||'')}`)),
   iff("Is WOF IMAP draft?",[1580,200],"={{ $json.route }}","IMAP_DRAFT"),
   http("Convex — load WOF source email",[1810,150],post(`${site}/integrations/n8n/chief-of-staff/email/get`,`{emailKey:$json.contextId}`)),
