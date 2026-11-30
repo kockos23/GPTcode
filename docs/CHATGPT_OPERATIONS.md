@@ -29,6 +29,14 @@ node .agents/skills/chief-of-staff-operations/audit.mjs /path/to/integration-sta
 
 Bez `--summary` lokálny výstup obsahuje aj názvy dotknutých workflowov. Pri práci v cloude alebo zdieľaní použi agregovaný výstup. Archivuj celý pôvodný export iba v obmedzenom projektovom úložisku.
 
+## Lokálny briefing
+
+Na vytvorenie slovenského briefingu stačí Node a export n8n alebo agregovaný JSON z `--summary`. Príkaz pracuje lokálne bez volania Workspace Agents API.
+
+```sh
+node .agents/skills/chief-of-staff-operations/audit.mjs /path/to/integration-status.json --briefing
+```
+
 ## Workspace Agent
 
 Vlastník workspace vytvorí privátneho agenta **Chief of Staff Operations** bez pripojených aplikácií a s API kanálom. Do inštrukcií agenta vloží:
@@ -41,7 +49,15 @@ Pre získanie zobrazenia požiadavky a otestovanie formátu stačí príkaz bez 
 node scripts/trigger-workspace-operations-agent.mjs /path/to/integration-status.json
 ```
 
-Po publikovaní privátneho API kanála ulož vyhradený Workspace Agent access token do správcu tajomstiev. V prostredí operátora nastav `WORKSPACE_AGENT_TRIGGER_ID` a `WORKSPACE_AGENT_ACCESS_TOKEN` a pridaj `--send`. Po odoslaní otvor vrátenú konverzáciu a skontroluj výsledok. HTTP 202 potvrdzuje prijatie do frontu. Rovnaký súhrn používa rovnaký idempotency kľúč.
+Po publikovaní privátneho API kanála ulož vyhradený Workspace Agent access token do správcu tajomstiev. V prostredí operátora nastav `WORKSPACE_AGENT_TRIGGER_ID` a `WORKSPACE_AGENT_ACCESS_TOKEN` a pridaj `--send`. Ak sieť vyžaduje HTTP proxy, použi Node s podporou `--use-env-proxy` a zapni tento prepínač. HTTP 202 potvrdzuje prijatie do frontu. Rovnaký súhrn používa rovnaký idempotency kľúč.
+
+Ak API vráti `runId`, ulož si ho a použi na kontrolu bez nového spustenia.
+
+```sh
+node scripts/trigger-workspace-operations-agent.mjs --status apirun_EXAMPLE
+```
+
+Stav `completed` potvrdzuje dokončenie. Pri stave `failed` klient vypíše aj kategóriu chyby, ak ju API poskytne. Ak API vráti odkaz na konverzáciu, obsah odpovede skontroluj v nej. Pri HTTP 409 klient vypíše dostupné ID požiadavky. Pred ďalším spustením skontroluj aktivitu agenta, pretože z doterajších dvoch testov s HTTP 409 vznikli konverzácie s nedokončenými behmi.
 
 Pilot je na vyžiadanie. Jedno spoločné zhrnutie nad agregátmi znižuje počet volaní. Pred plánovaním alebo zapnutím platených behov over dostupnosť funkcií a dohodnutý limit spotreby.
 
