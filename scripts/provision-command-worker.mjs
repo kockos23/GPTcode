@@ -43,15 +43,35 @@ const prepareTriageCode=`const command=$('Route command').item.json;const parts=
 const prepareGmailLabelsCode=`const triage=$('Prepare triage').item.json;const labels=Array.isArray($json.labels)?$json.labels:[];const byName=name=>labels.find(label=>label.name===name)?.id||'';const targetId=triage.state==='MOVED'?byName(triage.targetLabel):'';const previousId=triage.previousLabel?byName(triage.previousLabel):'';const createLabel=triage.state==='MOVED'&&!targetId;const addLabelIds=triage.state==='INBOX'?['INBOX']:targetId?[targetId]:[];const removeLabelIds=triage.state==='INBOX'?(previousId?[previousId]:[]):['INBOX'];return [{json:{...triage,createLabel,addLabelIds,removeLabelIds}}];`
 const prepareCreatedLabelCode=`const prepared=$('Prepare Gmail labels').item.json;const id=String($json.id||'');if(!id)throw new Error('Gmail nevytvoril priečinok');return [{json:{...prepared,addLabelIds:[id]}}];`
 const prepareGmailThreadCode=`const base=$('Prepare Gmail labels').item.json;let prepared=base;if(base.createLabel){try{prepared=$('Use created Gmail label').item.json}catch{throw new Error('Chýba vytvorený Gmail priečinok')}}const threadId=String($json.threadId||'');if(!threadId)throw new Error('Gmail nevrátil ID vlákna');return [{json:{...prepared,threadId}}];`
-const verifyGmailTriageCode=`const prepared=$('Prepare Gmail thread update').item.json;const response=$json||{};const messages=Array.isArray(response.messages)?response.messages:[];if(!messages.length)throw new Error('Gmail nevrátil správy upraveného vlákna');const inboxCount=messages.filter(message=>Array.isArray(message.labelIds)&&message.labelIds.includes('INBOX')).length;if(prepared.state==='INBOX'&&inboxCount!==messages.length)throw new Error('Gmail nepotvrdil návrat celého vlákna do Inboxu');if(prepared.state!=='INBOX'&&inboxCount>0)throw new Error('Gmail nepotvrdil archivovanie celého vlákna');return [{json:{...response,verifiedTriageState:prepared.state}}];`
-const prepareImapMoveCode=`const triage=$('Prepare triage').item.json;const email=$json.email||{};const uid=String(email.providerUid||'').trim();if(!uid)throw new Error('Správa ešte nemá IMAP UID; obnov príjem pošty a skús znova');const targetMailbox=triage.state==='INBOX'?'INBOX':'Archive';const sourceMailbox=triage.state==='INBOX'?'Archive':'INBOX';return [{json:{...triage,emailUid:uid,sourceMailbox,targetMailbox}}];`
+const verifyGmailTriageCode=`const prepared=$('Prepare Gmail thread update').item.json;const response=$json||{};const messages=Array.isArray(response.messages)?response.messages:[];if(!messages.length)throw new Error('Gmail nevrátil správy upraveného vlákna');const inboxCount=messages.filter(message=>Array.isArray(message?.labelIds)&&message.labelIds.includes('INBOX')).length;if(prepared.state==='INBOX'&&inboxCount===0)throw new Error('Gmail nepotvrdil návrat vlákna do Inboxu');if(prepared.state!=='INBOX'&&inboxCount>0)throw new Error('Gmail nepotvrdil archivovanie celého vlákna');return [{json:{...response,verifiedTriageState:prepared.state}}];`
+const prepareImapMoveCode=`const triage=$('Prepare triage').item.json;
+const uid=String($json.email?.providerUid||'').trim();
+// The stored UID was assigned by INBOX. Archive assigns different UIDs.
+const error=triage.state==='INBOX'
+  ? 'Návrat z archívu musí overiť identitu správy v Archive. Presuň ju priamo v schránke WOF Events.'
+  : !/^[1-9][0-9]*$/.test(uid) ? 'Správa ešte nemá platné IMAP UID; obnov príjem pošty a skús znova' : '';
+return [{json:{...triage,emailUid:uid,sourceMailbox:'INBOX',targetMailbox:'Archive',error}}];`
 const prepareDraftCode=`const command=$('Route command').item.json;const message=$json||{};const headers=message.payload?.headers||[];const header=name=>String(headers.find(h=>String(h.name).toLowerCase()===name.toLowerCase())?.value||'');
 const decode=value=>{try{return Buffer.from(String(value||'').replace(/-/g,'+').replace(/_/g,'/'),'base64').toString('utf8')}catch{return ''}};
 const parts=[];const walk=part=>{if(part?.body?.data)parts.push(decode(part.body.data));for(const child of part?.parts||[])walk(child)};walk(message.payload);
-const source=parts.join('\n').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').slice(0,12000);
+const source=parts.join('\\n').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').slice(0,12000);
 const from=header('Reply-To')||header('From'),subject=header('Subject')||'(bez predmetu)';
 return [{json:{command,from,subject,messageId:header('Message-ID'),requestBody:{model:'gpt-5-mini',store:false,reasoning:{effort:'low'},max_output_tokens:1200,instructions:'Si NORA, profesionálna Chief of Staff asistentka. Napíš stručný, vecný a prirodzený draft odpovede v jazyku pôvodného e-mailu. Nič neposielaj, nevymýšľaj fakty a ak chýba rozhodnutie, označ ho hranatou poznámkou pre Tomáša.',input:[{role:'user',content:[{type:'input_text',text:'Pokyn: '+command.command+'\\n\\nPôvodný e-mail od '+from+', predmet '+subject+':\\n'+source}]}]}}}];`
-const prepareGmailCode=`const prepared=$('Prepare draft prompt').item.json;const response=$json||{};const draft=String(response.output_text||response.output?.flatMap(x=>x.content||[]).find(x=>x.type==='output_text')?.text||'').trim();if(!draft)throw new Error('OpenAI nevrátil text draftu');const email=(prepared.from.match(/<([^>]+)>/)||prepared.from.match(/[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/)||[])[1]||prepared.from;const subject=/^re:/i.test(prepared.subject)?prepared.subject:'Re: '+prepared.subject;const raw=['To: '+email,'Subject: '+subject,prepared.messageId?'In-Reply-To: '+prepared.messageId:'','Content-Type: text/plain; charset=UTF-8','',''+draft].filter(Boolean).join('\\r\\n');return [{json:{command:prepared.command,draft,raw:Buffer.from(raw).toString('base64url')}}];`
+const prepareGmailCode=`const prepared=$('Prepare draft prompt').item.json;
+const response=$json||{};
+const draft=String(response.output_text||response.output?.flatMap(x=>x.content||[]).find(x=>x.type==='output_text')?.text||'').trim();
+if(!draft)throw new Error('OpenAI nevrátil text draftu');
+const from=String(prepared.from||'');
+const email=(from.match(/<([^<>]+)>/)?.[1]||from).trim();
+if(!/^[^\\s<>@,;]+@[^\\s<>@,;]+\\.[A-Za-z]{2,}$/.test(email))throw new Error('Nenašla sa jednoznačná adresa príjemcu');
+const safeHeader=value=>String(value||'').replace(/[\\r\\n]+/g,' ').trim();
+const originalSubject=safeHeader(prepared.subject);
+const subject=/^re:/i.test(originalSubject)?originalSubject:'Re: '+originalSubject;
+const messageId=safeHeader(prepared.messageId);
+const headers=['To: '+email,'Subject: '+subject,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8'];
+if(/^<[^\\s<>]+>$/.test(messageId))headers.push('In-Reply-To: '+messageId);
+const raw=headers.join('\\r\\n')+'\\r\\n\\r\\n'+draft.replace(/\\r?\\n/g,'\\r\\n');
+return [{json:{command:prepared.command,draft,raw:Buffer.from(raw).toString('base64url')}}];`
 const prepareImapPromptCode=`const command=$('Route command').item.json;const email=$json.email||{};const strip=value=>String(value||'').replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();const source=String(email.bodyText||strip(email.bodyHtml)||email.preview||'').slice(0,16000);if(!source)throw new Error('Pôvodný e-mail nemá čitateľný obsah');const from=String(email.sender||'').trim(),subject=String(email.subject||'(bez predmetu)').trim();return [{json:{command,email,from,subject,requestBody:{model:'gpt-5-mini',store:false,reasoning:{effort:'low'},max_output_tokens:1200,instructions:'Si NORA, profesionálna Chief of Staff asistentka. Napíš stručný, vecný a prirodzený draft odpovede v jazyku pôvodného e-mailu. Nič neposielaj, nevymýšľaj fakty a ak chýba rozhodnutie, označ ho hranatou poznámkou pre Tomáša.',input:[{role:'user',content:[{type:'input_text',text:'Pokyn: '+command.command+'\\n\\nPôvodný e-mail od '+from+', predmet '+subject+':\\n'+source}]}]}}}];`
 const prepareImapDraftCode=`const prepared=$('Prepare WOF draft prompt').item.json;const response=$json||{};const draft=String(response.output_text||response.output?.flatMap(x=>x.content||[]).find(x=>x.type==='output_text')?.text||'').trim();if(!draft)throw new Error('OpenAI nevrátil text draftu');const match=prepared.from.match(/<([^>]+)>/)||prepared.from.match(/[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/);const to=String(match?.[1]||match?.[0]||'').trim();if(!to)throw new Error('Nenašla sa adresa príjemcu');const subject=/^re:/i.test(prepared.subject)?prepared.subject:'Re: '+prepared.subject;return [{json:{command:prepared.command,draft,to,subject}}];`
 
@@ -87,6 +107,8 @@ catch(error){return {json:{...command,valid:'no',validationError:error.message}}
   http("Complete — Gmail triage",[4110,-440],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$('Prepare triage').item.json.command.commandId,worker:'NORA_COMMAND_WORKER',attempt:$('Prepare triage').item.json.command.attempt,outcome:'DONE',result:'Gmail potvrdil upratanie celého vlákna.'}`)),
   http("Convex — load IMAP triage email",[2040,-200],post(`${site}/integrations/n8n/chief-of-staff/email/get`,`{emailKey:$json.command.contextId}`)),
   code("Prepare IMAP move",[2270,-200],prepareImapMoveCode),
+  iff("Is IMAP move safe?",[2460,-200],"={{ $json.error }}",""),
+  http("Complete — unsafe IMAP move",[2700,-60],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$json.command.commandId,worker:'NORA_COMMAND_WORKER',attempt:$json.command.attempt,outcome:'FAILED',error:$json.error}`)),
   {id:id(),name:"WOF Events IMAP — move email",type:"n8n-nodes-imap-ai.imap",typeVersion:1,position:[2500,-200],credentials:{imap:eventsImapCredentials},parameters:{operation:"moveEmail",mailbox:{mode:"name",value:"={{ $json.sourceMailbox }}"},emailUid:"={{ $json.emailUid }}",targetMailbox:{mode:"name",value:"={{ $json.targetMailbox }}"}}},
   http("Complete — IMAP triage",[2730,-200],post(`${site}/integrations/n8n/chief-of-staff/commands/complete`,`{commandId:$('Prepare triage').item.json.command.commandId,worker:'NORA_COMMAND_WORKER',attempt:$('Prepare triage').item.json.command.attempt,outcome:'DONE',result:'Správa bola presunutá priamo v schránke WOF Events.'}`)),
   iff("Is Gmail draft?",[1580,80],"={{ $json.route }}","DRAFT"),
@@ -130,7 +152,8 @@ const connections={
   "Gmail — apply triage":{main:[[{node:"Verify Gmail triage",type:"main",index:0}]]},
   "Verify Gmail triage":{main:[[{node:"Complete — Gmail triage",type:"main",index:0}]]},
   "Convex — load IMAP triage email":{main:[[{node:"Prepare IMAP move",type:"main",index:0}]]},
-  "Prepare IMAP move":{main:[[{node:"WOF Events IMAP — move email",type:"main",index:0}]]},
+  "Prepare IMAP move":{main:[[{node:"Is IMAP move safe?",type:"main",index:0}]]},
+  "Is IMAP move safe?":{main:[[{node:"WOF Events IMAP — move email",type:"main",index:0}],[{node:"Complete — unsafe IMAP move",type:"main",index:0}]]},
   "WOF Events IMAP — move email":{main:[[{node:"Complete — IMAP triage",type:"main",index:0}]]},
   "Is Gmail draft?":{main:[[{node:"Gmail — load source message",type:"main",index:0}],[{node:"Is WOF IMAP draft?",type:"main",index:0}]]},
   "Gmail — load source message":{main:[[{node:"Prepare draft prompt",type:"main",index:0}]]},

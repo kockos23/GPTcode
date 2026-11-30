@@ -1,0 +1,48 @@
+# Prevádzkový prehľad v ChatGPT
+
+NORA koordinuje rozhodnutia, SARA spracúva účtovné doklady a VERA spravuje Idea Vault. Audit z exportu pomáha operátorovi vybrať ďalší krok. Plánované behy vykonáva n8n a prevádzkové záznamy vlastní Convex.
+
+## Výsledok inventúry z 30. novembra 2026
+
+Export zachytil 30 workflowov. Všetkých 22 aktívnych malo zhodnú uloženú a publikovanú verziu.
+
+| Oblasť | Aktívne | Neaktívne | Chyba v posledných 7 dňoch bez novšieho uloženého úspechu |
+| --- | ---: | ---: | ---: |
+| NORA | 10 | 4 | 2 |
+| SARA | 10 | 2 | 6 |
+| VERA | 2 | 0 | 0 |
+| Ostatné | 0 | 2 | 0 |
+
+- NORA. Snapshot a health monitor mali uložené chyby. Pri ďalšom čítaní porovnaj čas aktuálneho snapshotu s plánom a skontroluj posledný chybový uzol. V exporte bolo potvrdené ranné doručenie RPM karty.
+- SARA. Kontrola zdravia v deň exportu vrátila HTTP 200 s nulovým počtom problémov a register mal čerstvú synchronizáciu. Posledný zdokumentovaný bankový import bol zo 17. novembra. Over novší zdrojový výpis a čas spracovania.
+- VERA. Intake a digest majú uložený úspech. Historickú dostupnosť originálov over priamo cez konkrétny záznam v Idea Vault.
+
+Uložená chyba vyžaduje následné overenie. Workflow s vypnutým ukladaním úspechov môže mať čerstvý úspešný beh, ktorý v exporte chýba. Neaktívne piloty, vrátane Garminu, Outlooku a SMTP, posudzuj podľa ich vlastného runbooku.
+
+## ChatGPT Work a dots
+
+Skill je v `.agents/skills/chief-of-staff-operations`. V ChatGPT Work otvor projekt s týmto priečinkom alebo nahraj skill cez Skills, ak to daný účet podporuje. Pre dot použi lokálny počítač s týmto projektom a povolenou funkciou lokálnych skillov. Zadanie pre oba režimy môže byť „Pomocou chief-of-staff-operations priprav prevádzkový prehľad z priloženého integration-status.json.“
+
+```sh
+node .agents/skills/chief-of-staff-operations/audit.mjs /path/to/integration-status.json --summary
+```
+
+Bez `--summary` lokálny výstup obsahuje aj názvy dotknutých workflowov. Pri práci v cloude alebo zdieľaní použi agregovaný výstup. Archivuj celý pôvodný export iba v obmedzenom projektovom úložisku.
+
+## Workspace Agent
+
+Vlastník workspace vytvorí privátneho agenta **Chief of Staff Operations** bez pripojených aplikácií a s API kanálom. Do inštrukcií agenta vloží:
+
+> Z dodaných súhrnných metrík priprav krátky slovenský prevádzkový prehľad pre NORA, SARA a VERA. Uveď čas exportu. Odporuč konkrétne kontroly v režime čítania. Pri chýbajúcom dôkaze použi „neoverené“ a nevykonávaj žiadne akcie.
+
+Pre získanie zobrazenia požiadavky a otestovanie formátu stačí príkaz bez `--send`:
+
+```sh
+node scripts/trigger-workspace-operations-agent.mjs /path/to/integration-status.json
+```
+
+Po publikovaní privátneho API kanála ulož vyhradený Workspace Agent access token do správcu tajomstiev. V prostredí operátora nastav `WORKSPACE_AGENT_TRIGGER_ID` a `WORKSPACE_AGENT_ACCESS_TOKEN` a pridaj `--send`. Po odoslaní otvor vrátenú konverzáciu a skontroluj výsledok. HTTP 202 potvrdzuje prijatie do frontu. Rovnaký súhrn používa rovnaký idempotency kľúč.
+
+Pilot je na vyžiadanie. Jedno spoločné zhrnutie nad agregátmi znižuje počet volaní. Pred plánovaním alebo zapnutím platených behov over dostupnosť funkcií a dohodnutý limit spotreby.
+
+[Workspace Agents API](https://developers.openai.com/workspace-agents/trigger-runs) · [Skills in ChatGPT](https://help.openai.com/en/articles/20001066-skills-in-chatgpt) · [Prístup dots k lokálnym skillom](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)

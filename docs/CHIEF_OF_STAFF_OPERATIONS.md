@@ -3,7 +3,11 @@
 ## Odložené overenia
 
 - NORA: overiť reálnu fotku pozvánky v Telegrame od návrhu až po schválený zápis do Google Kalendára.
-- SARA: porovnať číslo nahratej októbrovej faktúry Orange s októbrovým záznamom v registri a jeho odkazom na PDF.
+- NORA: overiť schválený zápis udalosti z webového návrhu samostatne od Telegramu.
+
+Októbrová faktúra Orange bola 30. 11. 2026 spárovaná s riadkom v registri pomocou kontrolných súčtov oboch PDF. Číslo faktúry bolo overené v registri.
+
+Stav zo snapshotu a pilot ChatGPT sú v [ChatGPT operations](CHATGPT_OPERATIONS.md).
 
 ## Production data flow
 
@@ -40,3 +44,5 @@ Since 17 November 2026 the snapshot workflow reads the owner's unread Gmail mess
 ## Recovery
 
 If snapshot sync fails, the dashboard continues serving the last successful bounded snapshot and native Convex tasks/commands. Check the NORA Telegram alert, then the failed n8n node. Do not clear the snapshot as a recovery step. Re-run the sync after fixing Google OAuth or network access; upsert semantics replace the primary snapshot without duplicating it.
+
+WOF Events restore requires a verified identity in the Archive mailbox. The command worker template reports a failed command before any provider move when it only has the UID from INBOX. Until a mailbox lookup can verify the message, restore it directly in WOF Events webmail.

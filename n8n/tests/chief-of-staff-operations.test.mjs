@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { auditIntegrations } from '../../.agents/skills/chief-of-staff-operations/audit.mjs'
+import { buildOperationsTrigger, triggerOperationsAgent } from '../../scripts/trigger-workspace-operations-agent.mjs'
+
+const capturedAt = '2026-11-30T07:36:46.099Z'
+const workflow = (id, name, properties = {}) => ({ id, name, active: true, versionMatches: true, ...properties })
+const execution = startedAt => ({ startedAt })
+const inventory = {
+  capturedAt,
+  workflows: [
+    workflow('one', 'NORA — private title', {
+      lastSavedError: execution('2026-11-26T10:00:00Z'), saveSuccess: 'none',
+    }),
+    workflow('two', 'SARA — private title', {
+      lastSavedError: execution('2026-11-27T10:00:00Z'), lastSavedSuccess: execution('2026-11-29T10:00:00Z'),
+    }),
+    workflow('three', 'VERA — private title', { versionMatches: false }),
+    workflow('four', 'ARCHIVED — NORA pilot', { active: false }),
+  ],
+}
+
+test('inventory distinguishes historical errors, missing evidence and version drift', () => {
+  const report = auditIntegrations(inventory)
+  assert.equal(report.domains.NORA.recentErrorsWithoutNewerSavedSuccess, 1)
+  assert.equal(report.domains.NORA.activeWithoutSavedSuccess, 1)
+  assert.equal(report.domains.NORA.inactive, 1)
+  assert.equal(report.domains.SARA.recentErrorsWithoutNewerSavedSuccess, 0)
+  assert.equal(report.domains.VERA.versionDrift, 1)
+  assert.equal(report.findings.length, 2)
+  assert.throws(() => auditIntegrations({ ...inventory, workflows: [inventory.workflows[0], inventory.workflows[0]] }), /duplicate/)
+})
+
+test('Workspace Agents receive stable, aggregate-only submissions', async () => {
+  const preview = buildOperationsTrigger(inventory)
+  assert.doesNotMatch(preview.body.input, /private title|n8n\.example|payload/)
+  assert.equal(preview.idempotencyKey, buildOperationsTrigger({
+    ...inventory, workflows: [...inventory.workflows].reverse(),
+  }).idempotencyKey)
+  const options = {
+    triggerId: 'agtch_fixture',
+    accessToken: 'test-fixture-token',
+    request: async (url, request) => {
+      assert.equal(url, 'https://api.chatgpt.com/v1/workspace_agents/agtch_fixture/trigger')
+      assert.equal(request.method, 'POST')
+      assert.equal(request.redirect, 'error')
+      assert.equal(request.headers.Authorization, 'Bearer test-fixture-token')
+      assert.equal(request.headers['Idempotency-Key'], preview.idempotencyKey)
+      assert.deepEqual(JSON.parse(request.body), preview.body)
+      return Response.json({ conversation_url: 'https://chatgpt.com/c/test-run' }, { status: 202 })
+    },
+  }
+  assert.equal((await triggerOperationsAgent(inventory, options)).status, 'accepted')
+  await assert.rejects(triggerOperationsAgent(inventory, {
+    ...options, request: async () => new Response('private upstream diagnostic', { status: 403 }),
+  }), { message: 'Workspace Agent rejected the trigger (HTTP 403)' })
+  await assert.rejects(triggerOperationsAgent(inventory, {
+    ...options, request: async () => Response.json({ conversation_url: 'https://chatgpt.com.evil.test/c/run' }, { status: 202 }),
+  }), /unexpected conversation URL/)
+  await assert.rejects(triggerOperationsAgent(inventory, { ...options, triggerId: 'agtch_../bad' }), /Set WORKSPACE/)
+})
+
+test('SARA completes a paid no-op and still plans other commands in the same batch', () => {
+  const exported = JSON.parse(readFileSync(new URL('../workflows/sara-v2-finance-command-processor.pilot.json', import.meta.url), 'utf8'))
+  const prepare = exported.nodes.find(node => node.name === 'Priprav idempotentné zápisy')
+  const run = new Function('$', '$json', prepare.parameters.jsCode)
+  const paid = Array(37).fill('')
+  const open = Array(37).fill('')
+  Object.assign(paid, { 0: 'paid', 18: 10, 20: 'Uhradené', 35: 10 })
+  Object.assign(open, { 0: 'open', 15: 'EUR', 18: 10, 20: 'Neoverené' })
+  const claim = (commandId, documentIds) => ({
+    commandId, attempts: 1, type: 'MARK_PAID', payload: { documentIds, paymentDate: '2026-11-30' },
+  })
+  const outputs = run(() => ({ first: () => ({ json: { rows: [claim('first', ['paid']), claim('second', ['open'])] } }) }),
+    { values: [['Doklad ID'], paid, open] })
+  assert.deepEqual(outputs[0].json.body.data, [])
+  assert.equal(outputs[1].json.body.data[0].range, 'Doklady!U3:AK3')
+  assert.equal(exported.connections['Vyžaduje zápis do registra?'].main[1][0].node, 'Convex — doklad už bol uhradený')
+})
+
+test('NORA verifies mixed-label Gmail restores and never sends an Archive UID from INBOX', () => {
+  const script = readFileSync(new URL('../../scripts/provision-command-worker.mjs', import.meta.url), 'utf8')
+  const code = name => new Function('$', '$json', script.split('const ' + name + '=`')[1].split('`')[0])
+  const linked = json => () => ({ item: { json } })
+  const verifyGmail = code('verifyGmailTriageCode')
+  const restore = linked({ state: 'INBOX' })
+  assert.equal(verifyGmail(restore, { messages: [{ labelIds: ['INBOX'] }, { labelIds: ['DRAFT'] }] })
+    [0].json.verifiedTriageState, 'INBOX')
+  assert.throws(() => verifyGmail(restore, { messages: [{ labelIds: ['SENT'] }] }), /návrat/)
+  const prepareImap = code('prepareImapMoveCode')
+  assert.ok(prepareImap(restore, { email: { providerUid: '1500' } })[0].json.error)
+  const archive = prepareImap(linked({ state: 'ARCHIVED' }), { email: { providerUid: '1500' } })[0].json
+  assert.equal(archive.error, '')
+  assert.equal(archive.sourceMailbox, 'INBOX')
+  assert.equal(archive.targetMailbox, 'Archive')
+  assert.ok(script.split('\n').find(line => line.includes('"Is IMAP move safe?":'))
+    ?.includes('"Complete — unsafe IMAP move"'))
+})
+
+test('NORA builds the Gmail prompt and a draft with a valid MIME body separator', () => {
+  const script = readFileSync(new URL('../../scripts/provision-command-worker.mjs', import.meta.url), 'utf8')
+  const template = name => script.split('const ' + name + '=')[1].split('\x60')[1]
+  const code = name => {
+    const rendered = new Function('return \x60' + template(name) + '\x60')()
+    return new Function('$', '$json', rendered)
+  }
+  const linked = json => () => ({ item: { json } })
+  const prepared = code('prepareDraftCode')(linked({ command: 'Priprav odpoveď' }), {
+    payload: {
+      headers: [
+        { name: 'From', value: 'Example <reply@example.test>' },
+        { name: 'Subject', value: 'Stretnutie' },
+        { name: 'Message-ID', value: '<reply-1@example.test>' },
+      ],
+      parts: [{ body: { data: Buffer.from('<p>O 10:00</p>').toString('base64url') } }],
+    },
+  })[0].json
+  assert.match(prepared.requestBody.input[0].content[0].text, /O 10:00/)
+  const draft = code('prepareGmailCode')(linked(prepared), { output_text: 'Ďakujem.\nPlatí.' })[0].json
+  const mime = Buffer.from(draft.raw, 'base64url').toString()
+  assert.match(mime, /^To: reply@example\.test\r\nSubject: Re: Stretnutie/)
+  assert.match(mime, /In-Reply-To: <reply-1@example\.test>\r\n\r\nĎakujem\.\r\nPlatí\.$/)
+})

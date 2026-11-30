@@ -143,7 +143,9 @@ export const upsertCapture = internalMutation({
 
     const now = Date.now()
     const { userComment, fileStorageId: storageIdText, ...inputFields } = input
-    const fileStorageId = storageIdText ? ((await ctx.db.system.get(storageIdText as Id<"_storage">)) ? (storageIdText as Id<"_storage">) : undefined) : undefined
+    const candidateStorageId = storageIdText as Id<"_storage"> | ""
+    const fileStorageId = existing?.fileStorageId ??
+      (candidateStorageId && await ctx.db.system.get(candidateStorageId) ? candidateStorageId : undefined)
     const fields = {
       ...inputFields,
       fileName: input.fileName || undefined,
@@ -152,7 +154,7 @@ export const upsertCapture = internalMutation({
       driveFileId: input.driveFileId || undefined,
       driveUrl: input.driveUrl || undefined,
       extractedText: input.extractedText || undefined,
-      fileStorageId: fileStorageId ?? existing?.fileStorageId,
+      fileStorageId,
       ...enrichment,
       intent: enrichment.intent || existing?.intent || undefined,
       analysisStatus,
@@ -164,7 +166,9 @@ export const upsertCapture = internalMutation({
       // Retry of the same Telegram message: refresh the analysis, keep the owner's curation.
       const userNote = mergeNote(existing.userNote, userComment) || undefined
       if (existing.analysisStatus === "ok" && analysisStatus !== "ok") {
-        if (userNote !== existing.userNote) await ctx.db.patch(existing._id, { userNote, updatedAt: now })
+        if (userNote !== existing.userNote || fileStorageId !== existing.fileStorageId) {
+          await ctx.db.patch(existing._id, { userNote, fileStorageId, updatedAt: now })
+        }
         return { ok: true as const, id: existing._id as string, duplicate: true, analysisStatus: existing.analysisStatus, title: existing.title }
       }
       await ctx.db.patch(existing._id, { ...fields, userNote })
@@ -253,10 +257,13 @@ export const attachFile = internalMutation({
       .query("ideaCaptures")
       .withIndex("by_source_key", (q) => q.eq("sourceKey", sourceKey))
       .unique()
-    if (!capture) return { attached: false }
-    if (capture.fileStorageId && capture.fileStorageId !== storageId) await ctx.storage.delete(capture.fileStorageId)
+    if (!capture) return { attached: false, storageId }
+    if (capture.fileStorageId) {
+      if (capture.fileStorageId !== storageId) await ctx.storage.delete(storageId)
+      return { attached: true, storageId: capture.fileStorageId }
+    }
     await ctx.db.patch(capture._id, { fileStorageId: storageId, updatedAt: Date.now() })
-    return { attached: true }
+    return { attached: true, storageId }
   },
 })
 
@@ -554,6 +561,6 @@ export const httpFile = httpAction(async (ctx, request) => {
   if (!bytes.byteLength) return json({ ok: false, error: "Prázdny súbor" }, 400)
   if (bytes.byteLength > MAX_FILE_BYTES) return json({ ok: false, error: "Súbor je väčší ako 20 MB" }, 413)
   const storageId = await ctx.storage.store(new Blob([bytes], { type: /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : "application/octet-stream" }))
-  const { attached } = await ctx.runMutation(internal.ideaVault.attachFile, { sourceKey, storageId })
-  return json({ ok: true, storageId, attached, bytes: bytes.byteLength })
+  const { attached, storageId: originalStorageId } = await ctx.runMutation(internal.ideaVault.attachFile, { sourceKey, storageId })
+  return json({ ok: true, storageId: originalStorageId, attached, bytes: bytes.byteLength })
 })
