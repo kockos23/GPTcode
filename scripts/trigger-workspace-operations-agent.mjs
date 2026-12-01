@@ -46,8 +46,18 @@ export async function triggerOperationsAgent(inventory, { triggerId, accessToken
   if (response.status !== 202) {
     const requestId = response.headers.get('x-request-id')
     const reference = requestId && /^[A-Za-z0-9_-]{6,120}$/.test(requestId) ? ` [request ID ${requestId}]` : ''
-    const retry = response.status === 409 ? ' Check the agent activity before retrying.' : ''
-    throw new Error(`Workspace Agent rejected the trigger (HTTP ${response.status})${reference}${retry}`)
+    let detail = ''
+    if (response.status === 409) {
+      const problem = await response.json().catch(() => null)
+      const code = problem?.error?.code
+      if (code === 'insufficient_workspace_credits') {
+        detail = ' [code insufficient_workspace_credits] Ask a workspace admin to review credits and spending settings.'
+      } else {
+        detail = code === 'invalid_request_error' ? ' [code invalid_request_error]' : ''
+        detail += ' Check the agent activity before retrying.'
+      }
+    }
+    throw new Error(`Workspace Agent rejected the trigger (HTTP ${response.status})${reference}${detail}`)
   }
   const receipt = await response.json()
   let conversationUrl = null

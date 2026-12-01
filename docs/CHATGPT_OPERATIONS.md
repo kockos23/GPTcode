@@ -67,6 +67,8 @@ node scripts/trigger-workspace-operations-agent.mjs --status apirun_EXAMPLE
 
 Stav `completed` potvrdzuje dokončenie. Pri stave `failed` klient vypíše aj kategóriu chyby, ak ju API poskytne. Ak API vráti odkaz na konverzáciu, obsah odpovede skontroluj v nej. Pri HTTP 409 klient vypíše dostupné ID požiadavky. Pred ďalším spustením skontroluj aktivitu agenta, pretože z doterajších dvoch testov s HTTP 409 vznikli konverzácie s nedokončenými behmi.
 
+Pri HTTP 409 iba kód `insufficient_workspace_credits` potvrdzuje nedostatok kreditov. Kód `invalid_request_error` z uloženého pilotného pokusu príčinu neurčuje. Pri ďalšej diagnostike použite čas a ID pôvodnej požiadavky. Klient vypisuje tieto rozpoznané kódy a vynecháva telo odpovede.
+
 Pilot je na vyžiadanie. Jedno spoločné zhrnutie nad agregátmi znižuje počet volaní. Pred plánovaním alebo zapnutím platených behov over dostupnosť funkcií a dohodnutý limit spotreby.
 
 [Workspace Agents API](https://developers.openai.com/workspace-agents/trigger-runs) · [Skills in ChatGPT](https://help.openai.com/en/articles/20001066-skills-in-chatgpt) · [Prístup dots k lokálnym skillom](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
