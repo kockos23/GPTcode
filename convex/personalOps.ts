@@ -304,8 +304,9 @@ export const upsertSubscription = internalMutation({
     const now = Date.now()
     const values = {
       ...args, subscriptionId, name: bounded(args.name, 300), provider: bounded(args.provider, 200), category: bounded(args.category, 80),
-      currency: args.currency ? bounded(args.currency.toUpperCase(), 3) : undefined, billingCycle: bounded(args.billingCycle, 40),
-      cancellationUrl: args.cancellationUrl ? bounded(args.cancellationUrl, 1000) : undefined,
+      ...(args.currency === undefined ? {} : { currency: args.currency ? bounded(args.currency.toUpperCase(), 3) : undefined }),
+      billingCycle: bounded(args.billingCycle, 40),
+      ...(args.cancellationUrl === undefined ? {} : { cancellationUrl: args.cancellationUrl ? bounded(args.cancellationUrl, 1000) : undefined }),
       status: bounded(args.status, 40), source: bounded(args.source, 100), updatedAt: now,
     }
     if (existing) await ctx.db.patch(existing._id, values)
