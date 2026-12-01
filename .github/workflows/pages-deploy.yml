@@ -11,23 +11,28 @@ on:
       - vite.config.ts
       - .github/workflows/pages-deploy.yml
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to GitHub Pages after verification (work branch only)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-production
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_id: ${{ steps.pages_artifact.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,10 +54,48 @@ jobs:
         with:
           name: github-pages
           path: .output/public
-      - name: Verify Pages artifact upload
+
+  verify-artifact:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the uploaded Pages artifact
+        shell: bash
         env:
-          PAGES_ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
-        run: test -n "$PAGES_ARTIFACT_ID"
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          if [[ ! "$PAGES_ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo '::error::The upload did not return a Pages artifact ID.'
+            exit 1
+          fi
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              | jq -e --arg id "$PAGES_ARTIFACT_ID" \
+                '.artifacts | any(.name == "github-pages" and (.id | tostring) == $id and .expired == false and .size_in_bytes > 0)' >/dev/null; then
+              echo 'GitHub lists the expected Pages artifact for this run.'
+              exit 0
+            fi
+            if (( attempt < 12 )); then sleep 5; fi
+          done
+          echo '::error::GitHub did not list the expected Pages artifact within the verification window.'
+          exit 1
+
+  deploy:
+    needs: verify-artifact
+    if: ${{ github.ref == 'refs/heads/work' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
