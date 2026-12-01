@@ -282,17 +282,22 @@ test('bank CSV export is direct, sanitized and inert before Convex cutover', () 
 })
 
 test('bank discovery recognizes suffixes and links only unambiguous PDFs from the same folder', () => {
-  const file = (id, name, folder) => ({ json: { id, name, parents: folder ? [folder] : [] } })
+  const file = (id, name, folder, modifiedTime = '2026-11-17T12:30:02.733Z') => ({
+    json: { id, name, parents: folder ? [folder] : [], modifiedTime },
+  })
   const items = [
     file('pdf-other-folder', 'Statement.pdf', 'other'),
     file('text', 'readme.txt', 'month'),
     file('csv', 'Statement.CSV', 'month'),
-    file('pdf', 'statement.PDF', 'month'),
+    file('pdf', 'statement.PDF', 'month', '2026-11-15T00:00:00Z'),
     file('ambiguous', 'Second.csv', 'month'),
     file('pdf-one', 'second.pdf', 'month'),
     file('pdf-two', 'Second.PDF', 'month'),
     file('unscoped', 'Third.csv'),
     file('unscoped-pdf', 'Third.pdf'),
+    file('older', 'Older.csv', 'month', '2026-11-17T12:30:02.731Z'),
+    file('equal', 'Equal.csv', 'month', '2026-11-17T12:30:02.732Z'),
+    file('unknown', 'Unknown.csv', 'month', ''),
   ]
   const pair = new Function('$input', bankCsvNodes.get('CSV — pair with PDF').parameters.jsCode)
   const results = pair({ all: () => items })

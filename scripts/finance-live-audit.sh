@@ -7,6 +7,7 @@ done
 [[ "$N8N_BASE_URL" =~ ^https://[^/[:space:]]+/?$ ]] || { echo "FAIL N8N_BASE_URL is not an HTTPS origin" >&2; exit 1; }
 for command in curl jq; do command -v "$command" >/dev/null || { echo "FAIL $command is required" >&2; exit 1; }; done
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d /tmp/wof-finance-audit.XXXXXX)"
 trap 'rm -rf "$temporary_directory"' EXIT
 api_header="X-N8N-API-KEY: $N8N_API_KEY"
@@ -97,6 +98,17 @@ done
 for id in Rog0Z5TIQ6qSpzFX OXvMtU4eUHGuGqw2 kp5UV1ZLKe5XjPWP R0bTgnf4bcPX41tG 2YGEEBjYBn8aNBsY Ux7URco0Z1YGmvgB; do
   jq -e '.settings.saveDataSuccessExecution=="none" and .settings.saveDataErrorExecution=="all" and .settings.saveExecutionProgress==false and .settings.executionTimeout==900' "$temporary_directory/workflow-$id.json" >/dev/null || { echo "FAIL future production workflow $id has unsafe execution retention" >&2; exit 1; }
 done
+
+jq -e --slurpfile bank_template "$script_dir/../n8n/workflows/sara-v2-bank-csv-direct.pilot.json" '
+  def listing_scope:
+    [.nodes[] | select(.name == "Drive — list monthly bank files") | .parameters
+      | { returnAll, queryString: (.queryString | gsub("\u0027[A-Za-z0-9_-]+\u0027 in parents"; "\u0027FOLDER\u0027 in parents")) }];
+  def pairing_code: [.nodes[] | select(.name == "CSV — pair with PDF") | .parameters.jsCode];
+  .active == true and (.versionId | type) == "string" and .versionId == .activeVersionId
+    and listing_scope == ($bank_template[0] | listing_scope)
+    and pairing_code == ($bank_template[0] | pairing_code)
+' "$temporary_directory/workflow-Rog0Z5TIQ6qSpzFX.json" >/dev/null || { echo 'FAIL the published bank listing or import cutoff differs from the checked-in template' >&2; exit 1; }
+echo 'PASS bank workflow import guard matches the template'
 
 jq -e '
   ([.nodes[] | (.parameters.jsCode // "")] | join("\n") | contains("attempt:command.attempts"))
