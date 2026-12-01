@@ -47,7 +47,7 @@ Since 17 November 2026 the snapshot workflow reads the owner's unread Gmail mess
 
 If snapshot sync fails, the dashboard continues serving the last successful bounded snapshot and native Convex tasks/commands. Check the NORA Telegram alert, then the failed n8n node. Do not clear the snapshot as a recovery step. Re-run the sync after fixing Google OAuth or network access; upsert semantics replace the primary snapshot without duplicating it.
 
-WOF Events restore requires a verified identity in the Archive mailbox. The command worker template reports a failed command before any provider move when it only has the UID from INBOX. Until a mailbox lookup can verify the message, restore it directly in WOF Events webmail.
+WOF Events restore requires a verified identity in the Archive mailbox. The command worker reports a failed command before any provider move when it only has the UID from INBOX. Inbox Radar directs users to restore archived IMAP messages in WOF Events webmail. Gmail messages can still be restored from Inbox Radar.
 
 ## Produkčné overenie 30. novembra 2026
 
