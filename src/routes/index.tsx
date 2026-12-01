@@ -13,6 +13,7 @@ import { SafeEmailBody } from '@/components/safe-email-body'
 import { CommandActivity } from '@/components/command-activity'
 import { EmailCalendarDraft } from '@/components/email-calendar-draft'
 import { emailPreviewForCard, uniqueDisplayEmails } from '@/lib/email-preview'
+import { bratislavaDay, calendarEventOccursOn } from '@/lib/calendar-day'
 import { Lightbulb } from 'lucide-react'
 import { api } from '@/convex/_generated/api'
 import {
@@ -395,9 +396,15 @@ function Topbar({ view, snapshotDate }: { view:View; snapshotDate:string }) {
   return <div className="topbar"><div><p className="eyebrow">Chief of Staff HQ</p><h1>{labels[view]}</h1></div><div className="snapshot-pill"><span/>Živé riadiace centrum · {snapshotDate}</div></div>
 }
 
-const bratislavaDay = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Bratislava', year:'numeric', month:'2-digit', day:'2-digit' })
 const bratislavaTime = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', hour:'2-digit', minute:'2-digit' })
 const briefingTimestamp = new Intl.DateTimeFormat('sk-SK', { timeZone:'Europe/Bratislava', dateStyle:'short', timeStyle:'short' })
+
+function calendarTimeRange(event: LiveBriefing['calendar'][number]) {
+  if (event.allDay) return 'Celý deň'
+  const start = bratislavaTime.format(Date.parse(event.start))
+  const end = Date.parse(event.end)
+  return Number.isFinite(end) ? `${start} – ${bratislavaTime.format(end)}` : start
+}
 
 function isDoneTask(status: string) {
   return ['HOTOVO','HOTOVÉ','DONE','COMPLETED'].includes(status.trim().toUpperCase())
@@ -442,13 +449,9 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     : !live ? 'Čakám na prehľad'
     : live.sourceErrors.length ? 'Niektoré zdroje hlásia chybu · '+lastSync
     : freshCalendar ? 'Posledná synchronizácia · '+lastSync : 'Starší prehľad · posledná synchronizácia '+lastSync
-  const todayEvents = (freshCalendar ? live.calendar : []).filter(event=>{
-    const start = new Date(event.start)
-    const end = new Date(event.end)
-    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return false
-    const lastInstant = new Date(Math.max(start.getTime(), end.getTime() - 1))
-    return bratislavaDay.format(start) <= today && bratislavaDay.format(lastInstant) >= today
-  }).sort((a,b)=>Number(b.allDay)-Number(a.allDay) || Date.parse(a.start)-Date.parse(b.start))
+  const todayEvents = (freshCalendar ? live.calendar : [])
+    .filter(event => calendarEventOccursOn(event, today))
+    .sort((a,b)=>Number(b.allDay)-Number(a.allDay) || Date.parse(a.start)-Date.parse(b.start))
   const liveEvents=live?.calendar.map(item=>{
     const start=new Date(item.start)
     return {
@@ -509,7 +512,7 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
           <h4>Dnes v kalendári</h4>
           {!freshCalendar ? <p className="rpm-empty">{live ? 'Kalendár čaká na dnešnú synchronizáciu.' : 'Načítavam kalendár…'}</p>
             : todayEvents.length > 0 ? <ul>{todayEvents.slice(0,4).map(event=><li key={(event.calendarId??'')+':'+event.id}>
-              <small>{event.allDay ? 'Celý deň' : bratislavaTime.format(new Date(event.start))+' – '+bratislavaTime.format(new Date(event.end))}</small>
+              <small>{calendarTimeRange(event)}</small>
               <strong>{event.title}</strong>
             </li>)}</ul> : <p className="rpm-empty">Na dnes nemáš naplánované udalosti.</p>}
           <button className="text-link" onClick={()=>go('calendar')}>{todayEvents.length>4?`Všetky udalosti (${todayEvents.length})`:'Otvoriť kalendár'} <ArrowRight size={14}/></button>
@@ -692,14 +695,8 @@ function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
   const calendars=Array.from(new Map((live?.calendar??[]).map(item=>[item.calendarId??'primary',item.calendarName??'Hlavný kalendár'])).entries())
   const events=(live?.calendar??[])
     .filter(item=>calendarFilter==='ALL'||(item.calendarId??'primary')===calendarFilter)
+    .filter(item => calendarEventOccursOn(item, activeDate))
     .map(item=>({...item,startDate:new Date(item.start),endDate:new Date(item.end)}))
-    .filter(item=>{
-      const start=item.startDate.getTime()
-      const end=item.endDate.getTime()
-      if (!Number.isFinite(start)) return false
-      const last=new Date(Number.isFinite(end)?Math.max(start,end-1):start)
-      return bratislavaDay.format(item.startDate)<=activeDate && bratislavaDay.format(last)>=activeDate
-    })
     .sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.startDate.getTime()-b.startDate.getTime())
   const selected=events.find(event=>event.id===selectedId)??events[0]
   const activeDay=new Date(activeDate+'T12:00:00Z')
@@ -715,14 +712,14 @@ function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
     <div className="calendar-layout">
       <section className="schedule-list">
         {events.map((event,index)=><button key={event.id} className={(selected?.id===event.id?'selected ':'')+(index===0?'featured':'')} onClick={()=>setSelectedId(event.id)}>
-          <span className="schedule-time"><strong>{event.allDay?'Celý deň':event.startDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</strong><small>{event.allDay?'Kalendár':event.endDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</small></span>
+          <span className="schedule-time"><strong>{event.allDay?'Celý deň':bratislavaTime.format(event.startDate)}</strong><small>{event.allDay?'Kalendár':Number.isFinite(event.endDate.getTime())?bratislavaTime.format(event.endDate):''}</small></span>
           <span className="schedule-copy"><small>{index===0?'Najbližší meeting':event.calendarName??'Kalendár'}</small><strong>{event.title}</strong><span>{event.allDay?'Celodenná udalosť':event.calendarName??'Kalendár'}</span></span>
           <ChevronRight size={18}/>
         </button>)}
         {events.length===0&&<div className="connection-empty"><span><CalendarDays size={18}/></span><div><strong>{live?"Žiadne udalosti pre tento deň":"Kalendár zatiaľ nie je dostupný"}</strong><p>{live?"Skús iný deň alebo kalendár.":"Posledný prehľad nájdeš na stránke Dnes."}</p></div></div>}
       </section>
       <aside className="meeting-detail panel">
-        {selected?<><p className="meeting-status">Najbližší meeting</p><h2>{selected.title}</h2><div className="meeting-time"><Clock3 size={15}/>{selected.allDay?'Celý deň':selected.startDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})+' – '+selected.endDate.toLocaleTimeString('sk-SK',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Bratislava'})}</div>
+        {selected?<><p className="meeting-status">Najbližší meeting</p><h2>{selected.title}</h2><div className="meeting-time"><Clock3 size={15}/>{calendarTimeRange(selected)}</div>
           {selected.url&&<a className="meeting-open" href={selected.url} target="_blank" rel="noreferrer"><CalendarDays size={17}/> Otvoriť v Google Kalendári</a>}
           <p>Pri príprave si ujasni cieľ stretnutia a výsledok, ktorý chceš dosiahnuť.</p>
           <div className="meeting-actions"><button className="button-secondary" onClick={()=>go('home')}><Bot size={15}/> Zadať AI zápis</button><button className="button-secondary" onClick={()=>go('tasks')}><Plus size={15}/> Pridať úlohu</button></div>
