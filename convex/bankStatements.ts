@@ -449,19 +449,18 @@ export const setMatchProposals = internalMutation({
   },
 })
 
-export const setMatchStatus = internalMutation({
-  args: {
-    id: v.id("bankTransactions"), status: v.string(), payableId: v.optional(v.string()),
-    reason: v.optional(v.string()),
-  },
-  returns: v.null(),
-  handler: async (ctx, args): Promise<null> => {
+export const rejectProposedMatch = internalMutation({
+  args: { id: v.id("bankTransactions"), payableId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const transaction = await ctx.db.get(args.id)
+    if (!transaction || transaction.matchStatus !== "NAVRHNUTÁ" || transaction.matchedPayableId !== args.payableId) return false
     await ctx.db.patch(args.id, {
-      matchStatus: args.status,
-      matchedPayableId: args.payableId ?? "",
-      matchReason: args.reason,
+      matchStatus: "ZAMIETNUTÁ",
+      matchedPayableId: "",
+      matchReason: "Návrh zamietnutý používateľom.",
     })
-    return null
+    return true
   },
 })
 
@@ -543,13 +542,9 @@ export const confirmPaymentMatch = action({
       amount: Math.abs(transaction.amount),
       reference: `Banka: ${transaction.operationId}`,
       note: `Potvrdené párovanie bankovej transakcie. ${transaction.matchReason ?? ""}`.trim(),
-      bankTransactionId: transaction._id,
+      bankTransactionId: transaction.id,
     })
     if (!result.ok) return { ok: false, message: result.message }
-    await ctx.runMutation(internal.bankStatements.setMatchStatus, {
-      id: args.transactionId, status: "ČAKÁ NA ZÁPIS", payableId: selected.id,
-      reason: transaction.matchReason,
-    })
     return { ok: true, message: `${result.message} Bankové párovanie sa potvrdí po vykonaní príkazu.` }
   },
 })
@@ -562,9 +557,10 @@ export const rejectPaymentMatch = action({
     if (!access.allowed) return { ok: false, message: "Nemáš prístup k WOF financiám." }
     const transaction = await ctx.runQuery(internal.bankStatements.getTransactionById, { id: args.transactionId })
     if (!transaction || transaction.matchStatus !== "NAVRHNUTÁ") return { ok: false, message: "Návrh už nie je aktuálny." }
-    await ctx.runMutation(internal.bankStatements.setMatchStatus, {
-      id: args.transactionId, status: "ZAMIETNUTÁ", reason: "Návrh zamietnutý používateľom.",
+    const rejected = await ctx.runMutation(internal.bankStatements.rejectProposedMatch, {
+      id: transaction.id, payableId: transaction.matchedPayableId,
     })
+    if (!rejected) return { ok: false, message: "Návrh už nie je aktuálny." }
     return { ok: true, message: "Návrh bol zamietnutý; register zostal nezmenený." }
   },
 })
