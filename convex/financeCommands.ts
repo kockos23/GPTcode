@@ -23,15 +23,24 @@ function validDate(value: string): boolean {
 }
 
 export const enqueue = internalMutation({
-  args: { commandId: v.string(), type: v.string(), payload: v.any(), createdBy: v.string() },
-  returns: v.object({ id: v.id("financeRegisterCommands"), created: v.boolean() }),
+  args: { commandId: v.string(), type: v.string(), payload: v.any(), createdBy: v.string(),
+    bankMatch: v.optional(v.object({ transactionId: v.string(), documentIds: v.array(v.string()) })) },
+  returns: v.union(v.object({ id: v.id("financeRegisterCommands"), created: v.boolean() }), v.null()),
   handler: async (ctx, args) => {
     const existing = await ctx.db.query("financeRegisterCommands")
       .withIndex("by_command_id", query => query.eq("commandId", args.commandId)).unique()
     if (existing) return { id: existing._id, created: false }
+    const { bankMatch, ...command } = args
+    if (bankMatch) {
+      const id = ctx.db.normalizeId("bankTransactions", bankMatch.transactionId)
+      const transaction = id && await ctx.db.get(id)
+      if (!id || !transaction || transaction.matchStatus !== "NAVRHNUTÁ" || transaction.amount >= 0 ||
+          !bankMatch.documentIds.includes(transaction.matchedPayableId)) return null
+      await ctx.db.patch(id, { matchStatus: "ČAKÁ NA ZÁPIS" })
+    }
     const now = Date.now()
     const id = await ctx.db.insert("financeRegisterCommands", {
-      ...args, status: "PENDING", createdAt: now, updatedAt: now,
+      ...command, status: "PENDING", createdAt: now, updatedAt: now,
     })
     return { id, created: true }
   },
@@ -146,15 +155,18 @@ export const markPayablePaidManually = action({
     if (!validDate(args.paymentDate)) return { ok: false, code: "INVALID_DATE", message: "Zadaj platný dátum úhrady." }
     if (args.amount !== undefined && (!Number.isFinite(args.amount) || args.amount <= 0)) return { ok: false, code: "INVALID_AMOUNT", message: "Suma úhrady musí byť väčšia ako nula." }
     const commandId = "PAY-" + Date.now().toString(36).toUpperCase() + "-" + crypto.randomUUID().slice(0, 8).toUpperCase()
-    await ctx.runMutation(internal.financeCommands.enqueue, {
+    const bankTransactionId = args.bankTransactionId?.trim() || ""
+    const queued = await ctx.runMutation(internal.financeCommands.enqueue, {
       commandId, type: "MARK_PAID",
       payload: {
         documentIds, paymentDate: args.paymentDate, amount: args.amount,
         reference: args.reference?.trim().slice(0, 200) || "", note: args.note?.trim().slice(0, 500) || "",
-        bankTransactionId: args.bankTransactionId?.trim() || "",
+        bankTransactionId,
       },
+      ...(bankTransactionId ? { bankMatch: { transactionId: bankTransactionId, documentIds } } : {}),
       createdBy: access.email,
     })
+    if (!queued) return { ok: false, code: "STALE_BANK_MATCH", message: "Návrh párovania už nie je aktuálny." }
     return { ok: true, code: "QUEUED", message: "Úhrada je zaradená na bezpečný zápis cez n8n." }
   },
 })

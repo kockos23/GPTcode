@@ -60,6 +60,8 @@ Bank imports are resumable. If an action stops after creating the statement but 
 
 Finance command callbacks carry both `commandId` and the claimed attempt number. A stale worker cannot complete a newer retry. Failed commands become eligible again after the 30-minute lease delay and stop retrying after three attempts; completed commands are terminal. Sheet writes remain idempotent through the command ID stored in payment history.
 
+A bank match enters `ČAKÁ NA ZÁPIS` in the same Convex transaction that queues its payment command. The worker's successful callback marks that linked bank transaction `POTVRDENÁ`. The Gmail, Drive and Telegram intake workflows use the current-input dedupe operation of the v2 Remove Duplicates node and compare the content-derived `documentKey`.
+
 Review completion is accepted only while the item is `READY`. A successful callback requires both the Drive file ID and URL, and a late callback cannot regress an already `RESOLVED` review. Failed review items return to `READY` only after a new explicit owner resolution.
 
 Every Drive evidence URL accepted from n8n must use HTTPS and the exact `drive.google.com` hostname. Bank sources, review sources and Billdu/review completion callbacks reject foreign, lookalike, plain-HTTP and script URLs before database writes.
