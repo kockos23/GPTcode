@@ -39,3 +39,7 @@ Follow `docs/SECRET_ROTATION_RUNBOOK.md` for the exact locations, ordering, and 
 - Keep source files and register rows; do not delete evidence.
 - Revert the Macaly publication only if the UI/backend deployment itself fails.
 - NORA, Gmail, Drive and Telegram intake remain independent and must not be disabled during a bank/review rollback.
+
+## Bank statement discovery
+
+The bank CSV workflow lists all pages from the configured monthly Drive folders and checks the `.csv` and `.pdf` suffixes in its pairing node. It links a PDF only when the pairing node finds one matching filename stem in the same folder. Before applying the listing change to an active importer, run the corrected listing in read-only mode and compare the candidates with existing statement records. An expanded result can include historical files. Confirm the intended import scope before enabling it in production.

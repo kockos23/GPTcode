@@ -264,7 +264,10 @@ test('bank CSV export is direct, sanitized and inert before Convex cutover', () 
   assert.equal(/1[A-Za-z0-9_-]{20,}/.test(bankCsvSerialized), false)
   assert.equal((bankCsvSerialized.match(/REPLACE_WITH_2026_\d{2}_VYPISY_FOLDER_ID/g) ?? []).length, 12)
   assert.equal(bankCsvNodes.get('Convex — import bank statement')?.disabled, true)
-  assert.match(bankCsvNodes.get('Drive — list monthly bank files')?.parameters.queryString, /name contains '\.pdf'/)
+  const listing = bankCsvNodes.get('Drive — list monthly bank files').parameters
+  assert.equal(listing.returnAll, true)
+  assert.match(listing.queryString, /trashed = false/)
+  assert.doesNotMatch(listing.queryString, /name\s+contains/)
   assert.match(bankCsvNodes.get('CSV — pair with PDF')?.parameters.jsCode, /pdfFileId/)
   assert.match(bankCsvNodes.get('CSV — pair with PDF')?.parameters.jsCode, /parent\(item\).*stem\(name\)/s)
   assert.match(bankCsvNodes.get('CSV — prepare Convex payload')?.parameters.jsCode, /pdfFileName/)
@@ -276,6 +279,26 @@ test('bank CSV export is direct, sanitized and inert before Convex cutover', () 
     bankCsvNodes.get('Bank CSV — twice daily')?.parameters.rule.interval[0].expression,
     '30 7,17 * * *',
   )
+})
+
+test('bank discovery recognizes suffixes and links only unambiguous PDFs from the same folder', () => {
+  const file = (id, name, folder) => ({ json: { id, name, parents: folder ? [folder] : [] } })
+  const items = [
+    file('pdf-other-folder', 'Statement.pdf', 'other'),
+    file('text', 'readme.txt', 'month'),
+    file('csv', 'Statement.CSV', 'month'),
+    file('pdf', 'statement.PDF', 'month'),
+    file('ambiguous', 'Second.csv', 'month'),
+    file('pdf-one', 'second.pdf', 'month'),
+    file('pdf-two', 'Second.PDF', 'month'),
+    file('unscoped', 'Third.csv'),
+    file('unscoped-pdf', 'Third.pdf'),
+  ]
+  const pair = new Function('$input', bankCsvNodes.get('CSV — pair with PDF').parameters.jsCode)
+  const results = pair({ all: () => items })
+  assert.deepEqual(results.map(item => item.json.sourceFileId), ['csv', 'ambiguous', 'unscoped'])
+  assert.deepEqual(results.map(item => item.json.pdfFileId), ['pdf', undefined, undefined])
+  assert.deepEqual(results.map(item => item.pairedItem.item), [2, 4, 7])
 })
 
 test('NORA monitoring export is isolated and sanitized', () => {
