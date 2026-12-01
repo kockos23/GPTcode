@@ -26,7 +26,7 @@ Pre každú položku n8n musí v tomto poradí:
 4. aktualizovať nájdený riadok a overiť rozsahy v odpovedi Sheets,
 5. zavolať `POST /integrations/n8n/finance-review-resolutions/complete` s `documentId`, `ok`, `targetFileId` a `targetFileUrl`.
 
-Ak riadok chýba alebo je duplicitný, workflow zaznamená chybu pred presunom. Neúspešný presun alebo zápis označí konkrétny doklad ako `FAILED` a pokračuje so zvyškom dávky. Opakovaný pokus používa ten istý `documentId` a Drive file ID. Pri zlyhaní zápisu po potvrdenom presune možno originál dohľadať podľa pôvodného Drive file ID.
+Ak riadok chýba alebo je duplicitný, workflow zaznamená chybu pred presunom. Pri nepotvrdenom presune načíta aktuálne metadáta pôvodného súboru. Do registra pokračuje iba vtedy, keď Drive potvrdí zhodné ID, názov, cieľový priečinok a že súbor nie je v koši. Neoverený presun alebo neúspešný zápis označí konkrétny doklad ako `FAILED` a ostatné doklady pokračujú. Opakovaný pokus používa ten istý `documentId` a Drive file ID.
 
 ## Cutover podmienky
 

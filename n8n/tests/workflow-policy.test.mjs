@@ -396,7 +396,13 @@ test('finance review resolution updates the original file and register row', () 
   const targets = name => reviewWorkflow.connections[name].main.map(output => output[0].node)
   assert.deepEqual(targets('Validuj review rozhodnutie'), ['Sheets — načítaj register'])
   assert.deepEqual(targets('Má doklad jediný riadok?'), ['Drive — presuň existujúci originál', 'Convex — zaznamenaj chybu dokladu'])
-  assert.deepEqual(targets('Bol presun potvrdený?'), ['Sheets — aktualizuj existujúci riadok', 'Convex — zaznamenaj chybu dokladu'])
+  assert.deepEqual(targets('Bol presun potvrdený?'), ['Sheets — aktualizuj existujúci riadok', 'Drive — over aktuálny stav originálu'])
+  const recovery = reviewNodes.get('Drive — over aktuálny stav originálu')
+  assert.equal(recovery.parameters.method ?? 'GET', 'GET')
+  assert.match(recovery.parameters.url, /targetFileId.*fields=id,name,parents,trashed/)
+  assert.deepEqual(targets(recovery.name), ['Over už presunutý originál'])
+  assert.deepEqual(targets('Over už presunutý originál'), ['Je originál v cieli?'])
+  assert.deepEqual(targets('Je originál v cieli?'), ['Sheets — aktualizuj existujúci riadok', 'Convex — zaznamenaj chybu dokladu'])
   assert.equal(reviewNodes.get('Drive — presuň existujúci originál')?.onError, 'continueRegularOutput')
   assert.equal(reviewNodes.get('Sheets — aktualizuj existujúci riadok')?.onError, 'continueRegularOutput')
   assert.doesNotMatch(reviewSerialized, /append/i)
@@ -409,34 +415,51 @@ test('finance review resolution updates the original file and register row', () 
 test('SARA keeps finance review state linked to each item through mixed outcomes', () => {
   const run = (name, previous, incoming) => {
     const jsCode = reviewNodes.get(name).parameters.jsCode
-    return new Function('$', '$input', jsCode)(() => ({ itemMatching: index => ({ json: previous[index] }) }),
+    return new Function('$', '$input', jsCode)(source => ({ itemMatching: index => ({ json: previous(index, source) }) }),
       { all: () => incoming.map(json => ({ json })) })
   }
   const decision = documentId => ({ documentId, sourceFileId: 'file-' + documentId,
     targetFolderId: 'folder-fixture', fileName: documentId + '.pdf', period: '2026-11',
     currency: 'EUR', deliveryDate: '2026-11-30' })
   const rows = [['Doklad ID'], ['doc-a'], ['doc-b'], ['duplicate'], ['duplicate'], ['doc-c']]
-  const prepared = run('Priprav aktualizáciu existujúceho riadku',
-    ['doc-a', 'missing', 'doc-b', 'duplicate', 'doc-c'].map(decision), Array(5).fill({ values: rows }))
+  const decisions = ['doc-a', 'missing', 'doc-b', 'duplicate', 'doc-c'].map(decision)
+  const prepared = run('Priprav aktualizáciu existujúceho riadku', index => decisions[index], Array(5).fill({ values: rows }))
   assert.deepEqual(prepared.map(item => item.pairedItem.item), [0, 1, 2, 3, 4])
   assert.match(prepared[1].json.error, /neobsahuje/)
   assert.match(prepared[3].json.error, /duplicitné/)
   const ready = prepared.map(item => item.json).filter(item => item.error === '')
   assert.deepEqual(ready.map(item => item.body.data[0].range), ['Doklady!C2', 'Doklady!C3', 'Doklady!C6'])
   const driveResponse = item => ({ id: item.targetFileId, name: item.fileName, parents: [item.targetFolderId] })
-  const moves = run('Over presun dokladu', ready, [driveResponse(ready[0]), { error: 'Drive failure' }, driveResponse(ready[2])])
+  const moves = run('Over presun dokladu', index => ready[index], [driveResponse(ready[0]), { error: 'Drive failure' }, driveResponse(ready[2])])
   assert.equal(moves[1].json.documentId, 'doc-b')
   assert.match(moves[1].json.error, /Drive/)
   const moved = moves.map(item => item.json).filter(item => item.error === '')
   const sheetResponse = item => ({ responses: item.body.data.map(entry => ({ updatedRange: entry.range })) })
-  const complete = run('Over zápis a priprav potvrdenie', moved, [{ error: 'Sheets failure' }, sheetResponse(moved[1])])
+  const complete = run('Over zápis a priprav potvrdenie', index => moved[index], [{ error: 'Sheets failure' }, sheetResponse(moved[1])])
   assert.deepEqual(complete.map(item => item.pairedItem.item), [0, 1])
   assert.deepEqual(complete.map(item => [item.json.documentId, item.json.ok]), [['doc-a', false], ['doc-c', true]])
   assert.equal(complete[1].json.targetFileId, 'file-doc-c')
-  const wrongMove = run('Over presun dokladu', [ready[0]], [{ ...driveResponse(ready[0]), id: 'other-file' }])
+  const wrongMove = run('Over presun dokladu', () => ready[0], [{ ...driveResponse(ready[0]), id: 'other-file' }])
   assert.match(wrongMove[0].json.error, /Drive/)
-  const wrongRow = run('Over zápis a priprav potvrdenie', [moved[1]], [sheetResponse(moved[0])])
+  const wrongRow = run('Over zápis a priprav potvrdenie', () => moved[1], [sheetResponse(moved[0])])
   assert.equal(wrongRow[0].json.ok, false)
+
+  // The fallback's item zero came from item one of the prepared batch.
+  const linkedRecovery = (index, source) => {
+    assert.equal(index, 0)
+    assert.equal(source, 'Priprav aktualizáciu existujúceho riadku')
+    return ready[1]
+  }
+  const original = { ...driveResponse(ready[1]), trashed: false }
+  const recovered = run('Over už presunutý originál', linkedRecovery, [original])
+  assert.equal(recovered[0].json.documentId, 'doc-b')
+  assert.equal(recovered[0].json.error, '')
+  const result = run('Over zápis a priprav potvrdenie', linkedRecovery, [sheetResponse(recovered[0].json)])
+  assert.deepEqual(result[0].json, { documentId: 'doc-b', ok: true, targetFileId: 'file-doc-b', targetFileUrl: 'https://drive.google.com/file/d/file-doc-b/view' })
+  for (const mismatch of [{ trashed: true }, { parents: ['wrong-folder'] }, { id: 'wrong-file' }, { name: 'wrong-name.pdf' }, { error: 'read failed' }]) {
+    const [rejected] = run('Over už presunutý originál', linkedRecovery, [{ ...original, ...mismatch }])
+    assert.match(rejected.json.error, /Drive/)
+  }
 })
 
 test('finance register sync is direct, bounded and sanitized', () => {
