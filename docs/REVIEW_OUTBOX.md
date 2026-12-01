@@ -21,11 +21,12 @@ Vlastník vyberie skutočný dátum dodania a kategóriu. Pri `Doklady` a `Vysta
 Pre každú položku n8n musí v tomto poradí:
 
 1. overiť povolený dátum, kategóriu, menu, `documentId` a pôvodný `sourceFileId`,
-2. presunúť a premenovať existujúci Drive súbor bez vytvorenia kópie,
-3. aktualizovať existujúci Sheets riadok podľa `Doklad ID`, nie pridať nový,
-4. zavolať `POST /integrations/n8n/finance-review-resolutions/complete` s `documentId`, `ok`, `targetFileId` a `targetFileUrl`.
+2. v registri nájsť práve jeden riadok podľa `Doklad ID`,
+3. presunúť a premenovať existujúci Drive súbor a overiť jeho ID, názov a cieľový priečinok,
+4. aktualizovať nájdený riadok a overiť rozsahy v odpovedi Sheets,
+5. zavolať `POST /integrations/n8n/finance-review-resolutions/complete` s `documentId`, `ok`, `targetFileId` a `targetFileUrl`.
 
-Pri chybe odošle n8n `ok: false` a stručné `error`. Convex ponechá položku viditeľnú ako `FAILED`; opakovaný pokus musí používať ten istý `documentId` a Drive file ID.
+Ak riadok chýba alebo je duplicitný, workflow zaznamená chybu pred presunom. Neúspešný presun alebo zápis označí konkrétny doklad ako `FAILED` a pokračuje so zvyškom dávky. Opakovaný pokus používa ten istý `documentId` a Drive file ID. Pri zlyhaní zápisu po potvrdenom presune možno originál dohľadať podľa pôvodného Drive file ID.
 
 ## Cutover podmienky
 

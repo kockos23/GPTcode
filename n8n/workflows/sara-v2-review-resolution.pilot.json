@@ -73,6 +73,68 @@
     },
     {
       "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/REPLACE_WITH_WOF_FINANCE_SHEET_ID/values/Doklady%21A%3AAI",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "id": "read-register",
+      "name": "Sheets — načítaj register",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map((item, index) => {\n  const decision = $('Validuj review rozhodnutie').itemMatching(index).json;\n  const rows = item.json.values || [];\n  const matches = rows.flatMap((row, i) => i > 0 && String(row?.[0] || '') === decision.documentId ? [i + 1] : []);\n  const row = matches[0];\n  const pairedItem = { item: index };\n  if (matches.length !== 1) {\n    const error = matches.length > 1 ? 'Register obsahuje duplicitné Doklad ID.' : 'Register neobsahuje Doklad ID.';\n    return { json: { documentId: decision.documentId, error }, pairedItem };\n  }\n  const targetFileId = decision.sourceFileId;\n  const targetFileUrl = 'https://drive.google.com/file/d/' + targetFileId + '/view';\n  const data = [\n    { range: 'Doklady!C' + row, values: [[decision.period]] },\n    { range: 'Doklady!E' + row, values: [['Zaradené']] },\n    { range: 'Doklady!H' + row, values: [[decision.deliveryDate]] },\n    { range: 'Doklady!P' + row, values: [[decision.currency]] },\n    { range: 'Doklady!W' + row, values: [[targetFileId]] },\n    { range: 'Doklady!X' + row, values: [[targetFileUrl]] },\n    { range: 'Doklady!AB' + row, values: [['']] },\n    { range: 'Doklady!AF' + row, values: [[decision.resolutionNote || 'Manuálne potvrdené v Macaly']] },\n    { range: 'Doklady!AH' + row, values: [['sara-review-outbox-v1']] },\n    { range: 'Doklady!AI' + row, values: [[new Date().toISOString()]] },\n  ];\n  const { documentId, sourceFileId, targetFolderId, fileName } = decision;\n  return { json: { documentId, sourceFileId, targetFolderId, fileName, targetFileId, targetFileUrl,\n    body: { valueInputOption: 'RAW', data }, error: '' }, pairedItem };\n});"
+      },
+      "id": "prepare-register",
+      "name": "Priprav aktualizáciu existujúceho riadku",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "review-row-found-condition",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "review-row-found",
+      "name": "Má doklad jediný riadok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "method": "PATCH",
         "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + $json.sourceFileId + '?addParents=' + $json.targetFolderId + '&removeParents=REPLACE_WITH_DRIVE_INTAKE_FOLDER_ID&fields=id,name,mimeType,parents' }}",
         "authentication": "predefinedCredentialType",
@@ -87,36 +149,54 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        880,
+        1540,
         0
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "url": "https://sheets.googleapis.com/v4/spreadsheets/REPLACE_WITH_WOF_FINANCE_SHEET_ID/values/Doklady%21A%3AAI",
-        "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "googleSheetsOAuth2Api",
-        "options": {}
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map((item, index) => {\n  const prepared = $('Priprav aktualizáciu existujúceho riadku').itemMatching(index).json;\n  const file = item.json;\n  const moved = !file.error && file.id === prepared.targetFileId && file.name === prepared.fileName &&\n    Array.isArray(file.parents) && file.parents.includes(prepared.targetFolderId);\n  const json = moved ? prepared : { documentId: prepared.documentId, error: 'Drive nepotvrdil presun originálu.' };\n  return { json, pairedItem: { item: index } };\n});"
       },
-      "id": "read-register",
-      "name": "Sheets — načítaj register",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1100,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "const decision=$('Validuj review rozhodnutie').item.json;\nconst moved=$('Drive — presuň existujúci originál').item.json;\nconst rows=$json.values||[];\nconst index=rows.findIndex(row=>String(row?.[0]||'')===String(decision.documentId));\nif(index<1)throw new Error('Register neobsahuje Doklad ID '+decision.documentId);\nconst row=index+1;\nconst now=new Date().toISOString();\nconst url='https://drive.google.com/file/d/'+moved.id+'/view';\nconst data=[\n  {range:'Doklady!C'+row,values:[[decision.period]]},\n  {range:'Doklady!E'+row,values:[['Zaradené']]},\n  {range:'Doklady!H'+row,values:[[decision.deliveryDate]]},\n  {range:'Doklady!P'+row,values:[[decision.currency]]},\n  {range:'Doklady!W'+row,values:[[moved.id]]},\n  {range:'Doklady!X'+row,values:[[url]]},\n  {range:'Doklady!AB'+row,values:[['']]},\n  {range:'Doklady!AF'+row,values:[[decision.resolutionNote||'Manuálne potvrdené v Macaly']]},\n  {range:'Doklady!AH'+row,values:[['sara-review-outbox-v1']]},\n  {range:'Doklady!AI'+row,values:[[now]]},\n];\nreturn [{json:{documentId:decision.documentId,targetFileId:moved.id,targetFileUrl:url,body:{valueInputOption:'RAW',data}}}];"
-      },
-      "id": "prepare-register",
-      "name": "Priprav aktualizáciu existujúceho riadku",
+      "id": "verify-review-move",
+      "name": "Over presun dokladu",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1320,
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "review-move-verified-condition",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "review-move-verified",
+      "name": "Bol presun potvrdený?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
         0
       ]
     },
@@ -136,7 +216,22 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1540,
+        2200,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map((item, index) => {\n  const prepared = $('Over presun dokladu').itemMatching(index).json;\n  const responses = item.json.responses;\n  const saved = !item.json.error && Array.isArray(responses) && responses.length === prepared.body.data.length &&\n    responses.every((response, i) => response?.updatedRange === prepared.body.data[i].range ||\n      response?.updatedRange === prepared.body.data[i].range.replace('Doklady!', \"'Doklady'!\"));\n  const { documentId, targetFileId, targetFileUrl } = prepared;\n  const json = saved ? { documentId, ok: true, targetFileId, targetFileUrl } :\n    { documentId, ok: false, error: 'Sheets nepotvrdili zápis do registra.' };\n  return { json, pairedItem: { item: index } };\n});"
+      },
+      "id": "prepare-review-completion",
+      "name": "Over zápis a priprav potvrdenie",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
         0
       ]
     },
@@ -155,7 +250,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({documentId:$('Priprav aktualizáciu existujúceho riadku').item.json.documentId,ok:true,targetFileId:$('Priprav aktualizáciu existujúceho riadku').item.json.targetFileId,targetFileUrl:$('Priprav aktualizáciu existujúceho riadku').item.json.targetFileUrl}) }}",
+        "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {}
       },
       "id": "complete-review",
@@ -163,8 +258,35 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1760,
+        2640,
         0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/integrations/n8n/finance-review-resolutions/complete' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.N8N_INTEGRATION_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({documentId:$json.documentId,ok:false,error:$json.error}) }}",
+        "options": {}
+      },
+      "id": "fail-review",
+      "name": "Convex — zaznamenaj chybu dokladu",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        260
       ]
     }
   ],
@@ -206,17 +328,6 @@
       "main": [
         [
           {
-            "node": "Drive — presuň existujúci originál",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Drive — presuň existujúci originál": {
-      "main": [
-        [
-          {
             "node": "Sheets — načítaj register",
             "type": "main",
             "index": 0
@@ -239,7 +350,65 @@
       "main": [
         [
           {
+            "node": "Má doklad jediný riadok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Má doklad jediný riadok?": {
+      "main": [
+        [
+          {
+            "node": "Drive — presuň existujúci originál",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Convex — zaznamenaj chybu dokladu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive — presuň existujúci originál": {
+      "main": [
+        [
+          {
+            "node": "Over presun dokladu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Over presun dokladu": {
+      "main": [
+        [
+          {
+            "node": "Bol presun potvrdený?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bol presun potvrdený?": {
+      "main": [
+        [
+          {
             "node": "Sheets — aktualizuj existujúci riadok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Convex — zaznamenaj chybu dokladu",
             "type": "main",
             "index": 0
           }
@@ -247,6 +416,17 @@
       ]
     },
     "Sheets — aktualizuj existujúci riadok": {
+      "main": [
+        [
+          {
+            "node": "Over zápis a priprav potvrdenie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Over zápis a priprav potvrdenie": {
       "main": [
         [
           {
