@@ -778,6 +778,7 @@ a.event-row:hover { border-color: hsl(var(--magenta)); transform: translateY(-2p
 .safe-email-body.text-only p { max-height:420px; overflow:auto; margin:0; padding:16px; white-space:pre-wrap; color:hsl(var(--black)); font-size:11px; line-height:1.7; }
 .reader-actions, .meeting-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:18px; }
 .reader-actions a { text-decoration:none; }
+.mail-reader .command-activity-summary { background:hsl(var(--plum)); color:white; }
 .reader-actions .button-primary, .reader-actions .button-secondary, .meeting-actions .button-secondary { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:40px; border-radius:10px; padding:10px 14px; }
 .calendar-summary { display:grid; gap:10px; margin-top:22px; }
 .calendar-summary > div { display:grid; gap:7px; border:1px solid hsl(var(--line)); border-radius:14px; padding:16px; background:white; box-shadow:0 5px 18px rgb(43 8 39 / .04); }

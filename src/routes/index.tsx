@@ -1,7 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { makeFunctionReference } from 'convex/server'
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { AuthGate, SignOutButton } from '@/components/auth-gate'
@@ -12,6 +11,7 @@ import { HomeWorkspace } from '@/components/home-workspace'
 import { AgentHandoffWorkspace } from '@/components/agent-handoff-workspace'
 import { SafeEmailBody } from '@/components/safe-email-body'
 import { CommandActivity } from '@/components/command-activity'
+import { EmailCalendarDraft } from '@/components/email-calendar-draft'
 import { emailPreviewForCard, uniqueDisplayEmails } from '@/lib/email-preview'
 import { Lightbulb } from 'lucide-react'
 import { api } from '@/convex/_generated/api'
@@ -137,7 +137,7 @@ const priorityMeta: Record<Priority, { label: string; description: string }> = {
 }
 
 const saraPortrait = 'https://assets.macaly-user-data.dev/yZYv-7lt1FKxV0lpzqrWv3Gn/s9rj1345yz8hlofl1inrkhkw/mYan0mv_xchNlDAZVUcp3/sara-wof-finance-238jdilu.png'
-const noraPortrait = '/nora-avatar.webp'
+const noraPortrait = `${import.meta.env.BASE_URL}nora-avatar.webp`
 
 function assistantPortrait(id:string): string|undefined {
   if(id==='NORA') return noraPortrait
@@ -414,9 +414,8 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   const [selectedAgent,setSelectedAgent]=useState<(typeof directAssistants)[number]['id']>('NORA')
   const [commandState,setCommandState]=useState<'idle'|'saving'|'done'|'error'>('idle')
   const [lastCommandId,setLastCommandId]=useState<string>()
-  const [eventDraft,setEventDraft]=useState<{title:string;start:string;end:string}|null>(null)
+  const [eventMail,setEventMail]=useState<Pick<LiveBriefing['emails'][number],'id'|'subject'>|null>(null)
   const [eventFeedback,setEventFeedback]=useState('')
-  const [savingEvent,setSavingEvent]=useState(false)
   const todayLabel=new Intl.DateTimeFormat('sk-SK',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Bratislava'}).format(new Date())
   const focus=projects.filter(p=>p.priority==='P0').slice(0,3)
   const today = bratislavaDay.format(new Date())
@@ -473,32 +472,13 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
   }
   const prepareEmailCommand=async(email:LiveBriefing['emails'][number],kind:'draft'|'event'|'attachment')=>{
     if(kind==='event'){
-      setEventDraft({title:email.subject.slice(0,300),start:'',end:''})
+      setEventMail({id:email.id,subject:email.subject})
       setEventFeedback('')
       return
     }
     const command=kind==='draft'?'Priprav mi draft odpovede na tento e-mail.':'Ulož prílohy z tohto e-mailu na Google Drive.'
     setCommandState('saving')
     try{const saved=await submitCommand({command,contextType:'Email',contextId:email.id,channel:'Inbox Radar',agentId:'NORA'});setLastCommandId(saved.id);setCommandState('done');window.setTimeout(()=>setCommandState('idle'),2600)}catch{setCommandState('error')}
-  }
-  const submitEvent=async()=>{
-    if(!eventDraft||!eventDraft.title.trim()||!eventDraft.start||eventDraft.end<=eventDraft.start||savingEvent) return
-    const contextId=JSON.stringify(eventDraft)
-    try { buildCalendarEvent({commandId:'preview',contextId}) }
-    catch(error) {
-      setEventFeedback(error instanceof Error ? error.message : 'Skontroluj zadaný termín.')
-      return
-    }
-    setSavingEvent(true)
-    setEventFeedback('')
-    try {
-      const saved=await submitCommand({command:`Vytvoriť udalosť „${eventDraft.title.trim()}“ · ${eventDraft.start.replace('T',' ')} až ${eventDraft.end.replace('T',' ')} (Bratislava)`,
-        contextType:'EmailCalendarEvent',contextId,channel:'Inbox Radar',agentId:'NORA'})
-      setLastCommandId(saved.id)
-      setEventDraft(null)
-      setEventFeedback('Návrh je vo fronte. Schválenie sa zobrazí v Command Centre · '+saved.id)
-    } catch { setEventFeedback('Návrh sa nepodarilo uložiť. Skús znova.') }
-    finally { setSavingEvent(false) }
   }
   return <div className="page today-page">
     <section className="hero today-hero">
@@ -559,15 +539,12 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     <div className="command-grid">
       <section className="panel mail-panel command-mail">
         <SectionTitle eyebrow="Inbox radar" title="Neprečítané maily na kontrolu" action={<button className="text-link" onClick={()=>go('inbox')}>{live?Math.min(live.emails.length,12)+' z '+live.emails.length:'—'} <ChevronRight size={14}/></button>}/>
-        {eventDraft&&<form className="email-event-form" onSubmit={event=>{event.preventDefault();void submitEvent()}}>
-          <h3>Návrh udalosti z e-mailu</h3>
-          <label>Názov<input required maxLength={300} value={eventDraft.title} onChange={e=>setEventDraft({...eventDraft,title:e.target.value})}/></label>
-          <label>Začiatok<input required type="datetime-local" value={eventDraft.start} onChange={e=>setEventDraft({...eventDraft,start:e.target.value})}/></label>
-          <label>Koniec<input required type="datetime-local" min={eventDraft.start||undefined} value={eventDraft.end} onChange={e=>setEventDraft({...eventDraft,end:e.target.value})}/></label>
-          <small>Časy sú v pásme Bratislavy. Návrh sa zapíše do hlavného kalendára až po schválení.</small>
-          <div><button type="submit" className="button-primary" disabled={savingEvent||!eventDraft.title.trim()||!eventDraft.start||eventDraft.end<=eventDraft.start}>Zaradiť na schválenie</button>
-          <button type="button" className="button-secondary" disabled={savingEvent} onClick={()=>setEventDraft(null)}>Zavrieť návrh</button></div>
-        </form>}
+        {eventMail && <EmailCalendarDraft key={eventMail.id} title={eventMail.subject} submitCommand={submitCommand}
+          onClose={() => setEventMail(null)} onQueued={id => {
+            setEventMail(current => current?.id === eventMail.id ? null : current)
+            setLastCommandId(id)
+            setEventFeedback('Návrh je vo fronte. Schválenie sa zobrazí v Command Centre · ' + id)
+          }} />}
         {eventFeedback&&<p className="inbox-feedback" role="status">{eventFeedback}</p>}
         <div className={'source-notice '+(live?'connected':'')}><Mail size={15}/><span><strong>Gmail: tomas.kocner@gmail.com.</strong> Neprečítané za posledných 7 dní, bez promo, sociálnych sietí a fór.</span></div>
         {live?<div className="mail-list">{uniqueDisplayEmails(live.emails).filter(email=>(email.triageState??'INBOX')==='INBOX').slice(0,12).map(email=><article className="mail-command-row" key={email.id}><a href={email.url} target="_blank" rel="noreferrer"><span className={email.important?'mail-mark important':'mail-mark'}><Mail size={14}/></span><div><strong>{email.subject}</strong><small>{email.sender}</small><p>{emailPreviewForCard(email.preview)}</p></div><ArrowUpRight size={14}/></a><div className="mail-actions"><button onClick={()=>void prepareEmailCommand(email,'draft')}>Draft odpovede</button><button onClick={()=>void prepareEmailCommand(email,'event')}>Do kalendára</button><button onClick={()=>void prepareEmailCommand(email,'attachment')}>Príloha → Drive</button></div></article>)}{live.emails.filter(email=>(email.triageState??'INBOX')==='INBOX').length===0&&<div className="connection-empty"><span><CircleCheckBig size={18}/></span><div><strong>Inbox je čistý</strong><p>Zdroj funguje; filter kontroluje posledných 7 dní.</p></div></div>}</div>:<div className="connection-empty"><span><Mail size={18}/></span><div><strong>Načítavam pripojený Gmail</strong><p>Inbox sa po prihlásení obnoví automaticky.</p></div></div>}
@@ -622,6 +599,8 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
   const [pending,setPending]=useState<Record<string,{id:string;kind:'triage'|'draft'}>>({})
   const [feedback,setFeedback]=useState('')
   const [feedbackError,setFeedbackError]=useState(false)
+  const [eventMailId,setEventMailId]=useState<string>()
+  const [calendarCommandId,setCalendarCommandId]=useState<string>()
   const commands=useQuery(inboxCommandStatus,Object.keys(pending).length ? {limit:30} : 'skip')
   const pendingIds=new Set(Object.keys(pending))
   useEffect(()=>{
@@ -688,8 +667,19 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
           <div className="reader-sender"><span>{selected.sender.slice(0,2).toUpperCase()}</span><div><strong>{selected.sender}</strong><small>{selected.sourceAccount || 'Gmail'}</small></div>{selected.url&&<a href={selected.url} target="_blank" rel="noreferrer">Otvoriť v schránke <ArrowUpRight size={14}/></a>}</div>
           <div className="nora-summary"><p><Sparkles size={14}/> Čitateľný náhľad správy</p><strong>{emailPreviewForCard(selected.preview,420)}</strong></div>
           <SafeEmailBody bodyHtml={selected.bodyHtml} bodyText={selected.bodyText} title={selected.subject}/>
-          <div className="reader-actions inbox-zero-actions">{selected.url&&<a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a>}<button className="button-primary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>{tab==='INBOX'?<><button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}</div>
+          <div className="reader-actions inbox-zero-actions">
+            {selected.url && <a className="button-secondary" href={selected.url} target="_blank" rel="noreferrer"><Mail size={15}/> Otvoriť správu</a>}
+            <button className="button-primary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void prepareDraft(selected)}><Sparkles size={15}/> Pripraviť draft cez NORA</button>
+            <button className="button-secondary" aria-expanded={eventMailId === selected.id} onClick={() => setEventMailId(selected.id)}><CalendarDays size={15}/> Do kalendára</button>
+            {tab==='INBOX'?<><button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'ARCHIVED')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Archivovať'}</button>{isImap ? <small>Archivovať presunie správu do priečinka Archive v schránke WOF Events.</small> : <div className="move-email-control"><label htmlFor="email-target-folder">Cieľový priečinok</label><div><select id="email-target-folder" value={folder} onChange={event=>setFolderSelection({emailId:selected.id,folder:event.target.value})} aria-label="Vyber cieľový priečinok"><option value="">Vyber štítok Gmailu…</option><option>Na neskôr</option><option>Follow-up</option><option>WOF</option><option>Financie</option><option>Osobné</option></select><button className="button-secondary" disabled={!folder||Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'MOVED',folder)}><FolderKanban size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':folder?`Presunúť do: ${folder}`:'Presunúť'}</button></div><small>{folder?`Gmail použije štítok „Chief HQ - ${folder}“ a odstráni vlákno z Inboxu.`:'Presun použije vybraný štítok a odstráni vlákno z Inboxu.'}</small></div>}</>:<button className="button-secondary" disabled={Boolean(busy)||pendingIds.has(selected.id)} onClick={()=>void changeState(selected,'INBOX')}><Inbox size={15}/> {pendingIds.has(selected.id)?'Spracúva sa…':'Vrátiť do inboxu'}</button>}
+          </div>
+          {eventMailId === selected.id && <EmailCalendarDraft key={selected.id} title={selected.subject} submitCommand={submitCommand}
+            onClose={() => setEventMailId(undefined)} onQueued={id => {
+              setEventMailId(current => current === selected.id ? undefined : current)
+              setCalendarCommandId(id)
+            }} />}
         </>:<div className="connection-empty"><span><Mail size={18}/></span><div><strong>Vyber správu</strong><p>Detail správy sa zobrazí na tomto mieste.</p></div></div>}
+        {calendarCommandId && <CommandActivity highlightId={calendarCommandId} onlyHighlighted />}
       </section>
     </div>
   </div>
