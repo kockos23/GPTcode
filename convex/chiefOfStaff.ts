@@ -2,6 +2,7 @@ import { v } from "convex/values"
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server"
 
 const MAX_COLLECTION = 500
+const AWAITING_APPROVAL = "ČAKÁ NA SCHVÁLENIE"
 const ALLOWED_EXTERNAL_ACCOUNTS = new Set([
   "tomas.kocner@wofevents.com",
   "tomas.kocner@wofexpo.com",
@@ -10,6 +11,13 @@ const ALLOWED_EXTERNAL_ACCOUNTS = new Set([
 function bounded(value: unknown): unknown[] {
   if (!Array.isArray(value)) return []
   return value.slice(0, MAX_COLLECTION)
+}
+
+async function workQueueRevision(row: Record<string, unknown>) {
+  const fields = Object.keys(row).sort().map(key => [key, row[key]])
+  const bytes = new TextEncoder().encode(JSON.stringify(fields))
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("")
 }
 
 export const syncSnapshot = internalMutation({
@@ -23,10 +31,22 @@ export const syncSnapshot = internalMutation({
     const existing = await ctx.db.query("chiefOfStaffSnapshots")
       .withIndex("by_cache_key", query => query.eq("cacheKey", "primary"))
       .unique()
+    const decisions = new Map((existing?.workQueueDecisions ?? []).map(decision => [decision.taskId, decision]))
+    const incoming = bounded(args.workQueue)
+    const retained = await Promise.all(incoming.map(async item => {
+      if (!item || typeof item !== "object") return { item }
+      const row = item as Record<string, unknown>
+      if (row.status !== AWAITING_APPROVAL || typeof row.id !== "string") return { item }
+      const decision = decisions.get(row.id)
+      if (!decision || decision.revision !== await workQueueRevision(row)) return { item }
+      return { item: { ...row, status: decision.status, updated: decision.decidedAt }, decision }
+    }))
     const snapshot = {
       cacheKey: "primary",
       calendar: bounded(args.calendar), emails: bounded(args.emails), agents: bounded(args.agents),
-      workQueue: bounded(args.workQueue), tasks: bounded(args.tasks), commands: bounded(args.commands),
+      workQueue: retained.map(row => row.item),
+      workQueueDecisions: retained.flatMap(row => row.decision ? [row.decision] : []),
+      tasks: bounded(args.tasks), commands: bounded(args.commands),
       sourceErrors: args.sourceErrors.slice(0, 20).map(error => error.slice(0, 500)),
       syncedAt: args.syncedAt, updatedAt: now,
     }
@@ -285,14 +305,21 @@ export const decideWorkQueueTask = internalMutation({
       .withIndex("by_cache_key", query => query.eq("cacheKey", "primary")).unique()
     if (!snapshot || !Array.isArray(snapshot.workQueue)) return { ok: false, code: "NOT_FOUND", status: "" }
     const queue = snapshot.workQueue as Array<Record<string, unknown>>
-    const index = queue.findIndex(item => item.id === args.taskId)
+    const index = queue.findIndex(item => item?.id === args.taskId)
     if (index < 0) return { ok: false, code: "NOT_FOUND", status: "" }
     const oldStatus = String(queue[index].status ?? "")
-    if (oldStatus !== "ČAKÁ NA SCHVÁLENIE") return { ok: false, code: "CONFLICT", status: oldStatus }
-    const status = args.decision === "approve" ? "READY" : "PLÁNOVANÉ"
+    if (oldStatus !== AWAITING_APPROVAL) return { ok: false, code: "CONFLICT", status: oldStatus }
+    const status: "READY" | "PLÁNOVANÉ" = args.decision === "approve" ? "READY" : "PLÁNOVANÉ"
     const updated = [...queue]
-    updated[index] = { ...updated[index], status, updated: new Date().toISOString() }
-    await ctx.db.patch(snapshot._id, { workQueue: updated, updatedAt: Date.now() })
+    const decidedAt = new Date().toISOString()
+    updated[index] = { ...updated[index], status, updated: decidedAt }
+    const previous = (snapshot.workQueueDecisions ?? []).filter(decision => decision.taskId !== args.taskId)
+    const revision = await workQueueRevision(queue[index])
+    await ctx.db.patch(snapshot._id, {
+      workQueue: updated,
+      workQueueDecisions: [...previous, { taskId: args.taskId, revision, decidedAt, status }].slice(-MAX_COLLECTION),
+      updatedAt: Date.now(),
+    })
     return { ok: true, code: "OK", status }
   },
 })

@@ -45,6 +45,8 @@ Since 17 November 2026 the snapshot workflow reads the owner's unread Gmail mess
 
 ## Recovery
 
+The dashboard records work queue approvals in Convex. A scheduled snapshot refresh retains the decision while the source row is still awaiting approval and its contents have the same revision. If the source status or contents change, the incoming row takes precedence.
+
 The production NORA morning Telegram briefing sends an image. Task and event titles appear in the image, and the Telegram caption contains fixed wording, a date, an optional time, and the dashboard link. Use `scripts/enable-rpm-photo.mjs` as the reference for that workflow. `scripts/add-rpm-telegram-brief.mjs` is for the text briefing and rejects an existing photo sender.
 
 If snapshot sync fails, the dashboard continues serving the last successful bounded snapshot and native Convex tasks/commands. Check the NORA Telegram alert, then the failed n8n node. Do not clear the snapshot as a recovery step. Re-run the sync after fixing Google OAuth or network access; upsert semantics replace the primary snapshot without duplicating it.
