@@ -193,6 +193,10 @@ export default defineSchema({
     emails: v.any(),
     agents: v.any(),
     workQueue: v.any(),
+    workQueueDecisions: v.optional(v.array(v.object({
+      taskId: v.string(), revision: v.string(), decidedAt: v.string(),
+      status: v.union(v.literal("READY"), v.literal("PLÁNOVANÉ")),
+    }))),
     tasks: v.any(),
     commands: v.any(),
     sourceErrors: v.array(v.string()),
