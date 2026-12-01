@@ -50,6 +50,19 @@ test('RPM renders an indexed PNG within Telegram image dimensions', () => {
   assert.ok(png.readUInt32BE(20) > 400 && png.readUInt32BE(20) < 2000)
 })
 
+test('RPM respects the exclusive end of all-day events and timed events at Bratislava midnight', () => {
+  const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bratislava', dateStyle: 'short' })
+  const calendar = [
+    { title: 'Holiday', start: '2026-03-29', end: '2026-03-30', allDay: true },
+    { title: 'Trip', start: '2026-03-28', end: '2026-03-31', allDay: true },
+    { title: 'Evening', start: '2026-03-29T20:00:00Z', end: '2026-03-29T22:00:00Z' },
+  ]
+  const titles = day => selectRpmPlan({ calendar }, day, date => localDay.format(date), () => '').events.map(event => event.title)
+  assert.deepEqual(titles('2026-03-29'), ['Trip', 'Holiday', 'Evening'])
+  assert.deepEqual(titles('2026-03-30'), ['Trip'])
+  assert.deepEqual(titles('2026-03-31'), [])
+})
+
 const workflow = JSON.parse(
   fs.readFileSync(new URL('../workflows/sara-v2-direct-google.pilot.json', import.meta.url), 'utf8'),
 )
