@@ -84,7 +84,11 @@ export const updateDecision = mutation({
     await requireOwner(ctx)
     const row = await ctx.db.query("chiefOfStaffDecisions").withIndex("by_decision_id", q => q.eq("decisionId", args.decisionId)).unique()
     if (!row) throw new Error("DECISION_NOT_FOUND")
-    await ctx.db.patch(row._id, { status: args.status.slice(0, 40), answer: args.answer?.trim().slice(0, 5000), updatedAt: Date.now() })
+    await ctx.db.patch(row._id, {
+      status: args.status.slice(0, 40),
+      ...(args.answer === undefined ? {} : { answer: args.answer.trim().slice(0, 5000) }),
+      updatedAt: Date.now(),
+    })
     return { ok: true }
   },
 })
@@ -99,7 +103,8 @@ export const updateProject = mutation({
       status: args.status?.slice(0, 40) ?? row.status, priority: args.priority?.slice(0, 20) ?? row.priority,
       progress: args.progress === undefined ? row.progress : Math.max(0, Math.min(100, args.progress)),
       nextAction: args.nextAction?.trim().slice(0, 1000) ?? row.nextAction,
-      blocker: args.blocker?.trim().slice(0, 1000) || undefined, updatedAt: Date.now(),
+      ...(args.blocker === undefined ? {} : { blocker: args.blocker.trim().slice(0, 1000) || undefined }),
+      updatedAt: Date.now(),
     })
     return { ok: true }
   },

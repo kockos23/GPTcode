@@ -27,7 +27,7 @@ export const overview = query({
 })
 
 export const saveCheckin = mutation({
-  args: { date: v.string(), mood: score, energy: score, soreness: score, perceivedStress: score, sleepQuality: score, note: v.string() },
+  args: { date: v.string(), mood: score, energy: score, soreness: score, perceivedStress: score, sleepQuality: score, note: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireOwner(ctx)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date) || Number.isNaN(Date.parse(`${args.date}T00:00:00Z`))) throw new Error("INVALID_DATE")
@@ -36,9 +36,11 @@ export const saveCheckin = mutation({
     const checkinId = `manual:${args.date}`
     const existing = await ctx.db.query("personalHealthCheckins").withIndex("by_checkin_id", q => q.eq("checkinId", checkinId)).unique()
     const now = Date.now()
-    const row = { ...args, checkinId, source: "HEALTH_WORKSPACE", note: args.note.trim().slice(0, 2000), updatedAt: now }
+    const { note, ...checkin } = args
+    const row = { ...checkin, checkinId, source: "HEALTH_WORKSPACE",
+      ...(note === undefined ? {} : { note: note.trim().slice(0, 2000) }), updatedAt: now }
     if (existing) await ctx.db.patch(existing._id, row)
-    else await ctx.db.insert("personalHealthCheckins", { ...row, createdAt: now })
+    else await ctx.db.insert("personalHealthCheckins", { ...row, note: row.note ?? "", createdAt: now })
     return { ok: true }
   },
 })
