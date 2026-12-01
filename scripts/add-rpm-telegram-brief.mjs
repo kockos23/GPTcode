@@ -32,6 +32,9 @@ if (!sync.active || sync.settings.timezone !== "Europe/Bratislava" || !chatId ||
   throw new Error("Unexpected production workflow layout")
 }
 const existing = sync.nodes.some(node => node.name === render) && sync.nodes.some(node => node.name === send)
+if (existing && sync.nodes.find(node => node.name === send).parameters.operation !== "sendMessage") {
+  throw new Error("This installer updates text briefings only. The existing briefing uses another Telegram operation.")
+}
 if (!existing && (sync.nodes.some(node => [render, send].includes(node.name)) || sync.connections[save]?.main?.flat().length)) {
   throw new Error("Snapshot workflow already has downstream nodes")
 }

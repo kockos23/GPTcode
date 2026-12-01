@@ -21,9 +21,18 @@ export function selectRpmPlan(snapshot, today, localDay, clock) {
     !terminal(item.status) && /^(READY|NOVE|NEW|ROZPRACOVANE|RUNNING|PLANNED)$/.test(status(item.status)))
     .sort((a,b) => rank(a.priority)-rank(b.priority))[0]
   const seen = new Set()
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/
   const events = (snapshot.calendar ?? []).map(event => ({...event, from:Date.parse(event.start), to:Date.parse(event.end)}))
-    .filter(event => Number.isFinite(event.from) && localDay(new Date(event.from)) <= today &&
-      localDay(new Date(Math.max(event.from, Number.isFinite(event.to) ? event.to-1 : event.from))) >= today)
+    .filter(event => {
+      if (!Number.isFinite(event.from)) return false
+      if (event.allDay && dateOnly.test(event.start)) {
+        // Google Calendar uses an exclusive end date for all-day events.
+        if (!dateOnly.test(event.end) || !Number.isFinite(event.to) || event.to <= event.from) return today === event.start
+        return event.start <= today && today < event.end
+      }
+      const last = Number.isFinite(event.to) && event.to > event.from ? event.to - 1 : event.from
+      return localDay(new Date(event.from)) <= today && today <= localDay(new Date(last))
+    })
     .filter(event => {
       const key = JSON.stringify([clean(event.title).toLowerCase(),event.from,event.to])
       if (seen.has(key)) return false

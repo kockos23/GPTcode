@@ -45,6 +45,8 @@ Since 17 November 2026 the snapshot workflow reads the owner's unread Gmail mess
 
 ## Recovery
 
+The production NORA morning Telegram briefing sends an image. Task and event titles appear in the image, and the Telegram caption contains fixed wording, a date, an optional time, and the dashboard link. Use `scripts/enable-rpm-photo.mjs` as the reference for that workflow. `scripts/add-rpm-telegram-brief.mjs` is for the text briefing and rejects an existing photo sender.
+
 If snapshot sync fails, the dashboard continues serving the last successful bounded snapshot and native Convex tasks/commands. Check the NORA Telegram alert, then the failed n8n node. Do not clear the snapshot as a recovery step. Re-run the sync after fixing Google OAuth or network access; upsert semantics replace the primary snapshot without duplicating it.
 
 WOF Events restore requires a verified identity in the Archive mailbox. The command worker reports a failed command before any provider move when it only has the UID from INBOX. Inbox Radar directs users to restore archived IMAP messages in WOF Events webmail. Gmail messages can still be restored from Inbox Radar.
