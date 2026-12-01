@@ -19,7 +19,7 @@ function CommandResult({command}:{command:Command}) {
   return command.result
 }
 
-export function CommandActivity({highlightId}:{highlightId?:string}){
+export function CommandActivity({highlightId,onlyHighlighted=false}:{highlightId?:string;onlyHighlighted?:boolean}){
   const commands=useQuery(api.overview,{limit:20})
   const decide=useMutation(api.decide)
   const archive=useMutation(api.archive)
@@ -28,7 +28,7 @@ export function CommandActivity({highlightId}:{highlightId?:string}){
   const [history,setHistory]=useState(false)
   const [error,setError]=useState('')
   const current=useMemo(()=>commands?.find(item=>item.id===highlightId&&!item.archivedAt)
-    ?? commands?.find(item=>!item.archivedAt),[commands,highlightId])
+    ?? (onlyHighlighted?undefined:commands?.find(item=>!item.archivedAt)),[commands,highlightId,onlyHighlighted])
   const close=()=>{setExpanded(false);setHistory(false)}
   useEffect(()=>{
     if(!history&&!expanded) return
@@ -48,7 +48,7 @@ export function CommandActivity({highlightId}:{highlightId?:string}){
     catch{setError('Príkaz sa nepodarilo archivovať. Skús znova.')}
     finally{setBusy('')}
   }
-  if(!commands?.length)return null
+  if(!commands?.length||(onlyHighlighted&&!current))return null
   const CurrentIcon=(current&&icons[current.status])??Clock3
   const visible=history?commands:expanded&&current?[current]:[]
   return <section className="command-activity">

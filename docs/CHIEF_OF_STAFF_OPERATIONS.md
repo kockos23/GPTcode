@@ -5,6 +5,8 @@
 - **Telegram.** NORA prečítala testovaciu fotku pozvánky a poslala návrh na 2. decembra o 14:00–14:15 SEČ. Po potvrdení vlastníkom kontrola hlavného Google Kalendára našla presne jednu potvrdenú udalosť v danom termíne.
 - **Web.** Návrh z Inbox Radar prešiel schválením vlastníka v Command Centre. Fronta v Convexe uviedla stav `DONE`. Kontrola hlavného Google Kalendára našla presne jednu potvrdenú udalosť prepojenú s týmto príkazom na 2. decembra o 14:30–14:45 SEČ.
 
+Tlačidlo **Do kalendára** je pri maily na stránke **Dnes** aj v detaile správy v **Inbox Radar**. V detaile správy sa stav príkazu zobrazí priamo pod akciami. Keď príkaz prejde do stavu **Čaká na schválenie**, otvor **Detail** a vyber **Schváliť vykonanie**.
+
 Októbrová faktúra Orange bola 30. 11. 2026 spárovaná s riadkom v registri pomocou kontrolných súčtov oboch PDF. Číslo faktúry bolo overené v registri.
 
 Stav zo snapshotu a pilot ChatGPT sú v [ChatGPT operations](CHATGPT_OPERATIONS.md).
