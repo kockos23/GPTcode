@@ -60,7 +60,7 @@ export function auditIntegrations(inventory, { summaryOnly = false } = {}) {
   return summaryOnly ? report : { ...report, findings }
 }
 
-export function formatOperationsBriefing(summary) {
+export function normalizeOperationsSummary(summary) {
   const timestamp = Date.parse(summary?.capturedAt)
   if (summary?.schemaVersion !== 1 || !Number.isFinite(timestamp) || !domains.every(domain =>
     counterKeys.every(key => {
@@ -69,11 +69,21 @@ export function formatOperationsBriefing(summary) {
     }))) {
     throw new Error('Expected a valid aggregate operations summary with schemaVersion 1')
   }
+  return {
+    schemaVersion: 1,
+    capturedAt: new Date(timestamp).toISOString(),
+    domains: Object.fromEntries(domains.map(domain => [domain,
+      Object.fromEntries(counterKeys.map(key => [key, summary.domains[domain][key]])),
+    ])),
+  }
+}
 
+export function formatOperationsBriefing(input) {
+  const summary = normalizeOperationsSummary(input)
   const exportTime = new Intl.DateTimeFormat('sk-SK', {
     timeZone: 'Europe/Bratislava', year: 'numeric', month: 'numeric', day: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
-  }).format(timestamp)
+  }).format(new Date(summary.capturedAt))
   const rows = domains.map(domain => {
     const counters = summary.domains[domain]
     const label = domain === 'SHARED' ? 'Ostatné' : domain
@@ -81,7 +91,7 @@ export function formatOperationsBriefing(summary) {
   })
   return [
     '# Prevádzkový prehľad Chief of Staff', '',
-    `Export n8n z ${exportTime} (${new Date(timestamp).toISOString()}).`, '',
+    `Export n8n z ${exportTime} (${summary.capturedAt}).`, '',
     '| Oblasť | Aktívne | Neaktívne | Rozdiel verzií | Nedávna chyba bez novšieho uloženého úspechu | Aktívne bez uloženého úspechu | Aktívne bez dôkazu o verzii |',
     '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...rows, '',

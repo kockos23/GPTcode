@@ -51,7 +51,7 @@ Vlastník workspace vytvorí privátneho agenta **Chief of Staff Operations** be
 
 > Z dodaných súhrnných metrík priprav krátky slovenský prevádzkový prehľad pre NORA, SARA a VERA. Uveď čas exportu. Odporuč konkrétne kontroly v režime čítania. Pri chýbajúcom dôkaze použi „neoverené“ a nevykonávaj žiadne akcie.
 
-Pre získanie zobrazenia požiadavky a otestovanie formátu stačí príkaz bez `--send`:
+Pre zobrazenie požiadavky a otestovanie formátu použi príkaz bez `--send`. Prijíma pôvodný export aj agregovaný JSON z predošlého kroku.
 
 ```sh
 node scripts/trigger-workspace-operations-agent.mjs /path/to/integration-status.json

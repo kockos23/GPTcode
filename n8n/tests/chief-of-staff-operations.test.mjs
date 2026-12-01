@@ -84,6 +84,12 @@ test('Workspace Agents receive stable, aggregate-only submissions', async () => 
   assert.equal(preview.idempotencyKey, buildOperationsTrigger({
     ...inventory, workflows: [...inventory.workflows].reverse(),
   }).idempotencyKey)
+  const summary = auditIntegrations(inventory, { summaryOnly: true })
+  assert.deepEqual(buildOperationsTrigger({
+    ...summary, privateNote: 'Do not forward',
+    domains: { ...summary.domains, NORA: { ...summary.domains.NORA, privateNote: 'Do not forward' } },
+  }), preview)
+  assert.throws(() => buildOperationsTrigger({ ...summary, domains: {} }), /valid aggregate/)
   const options = {
     triggerId: 'agtch_fixture',
     accessToken: 'test-fixture-token',
