@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { auditIntegrations, formatOperationsBriefing } from '../../.agents/skills/chief-of-staff-operations/audit.mjs'
+import { refreshOperationsSummary } from '../../scripts/refresh-operations-summary.mjs'
 import { buildOperationsTrigger, getOperationsRunStatus, triggerOperationsAgent } from '../../scripts/trigger-workspace-operations-agent.mjs'
 
 const capturedAt = '2026-11-30T07:36:46.099Z'
@@ -40,6 +41,41 @@ test('local briefing reports aggregate counts and omits source workflow names', 
   assert.match(brief, /\| VERA \| 1 \| 0 \| 1 \| 0 \| 1 \| 0 \|/)
   assert.doesNotMatch(brief, /private title/)
   assert.throws(() => formatOperationsBriefing({ ...summary, domains: {} }), /valid aggregate/)
+})
+
+test('live refresh reads scoped workflows and execution metadata and returns only counts', async () => {
+  const reads = []
+  const request = async (url, options) => {
+    assert.equal(url.origin, 'https://n8n.example.test')
+    assert.equal(options.method, 'GET')
+    assert.equal(options.headers['X-N8N-API-KEY'], 'fixture-key')
+    assert.equal(options.redirect, 'error')
+    reads.push(url.pathname + url.search)
+    if (url.pathname === '/api/v1/workflows/w1') {
+      return Response.json({ id: 'w1', name: 'NORA — private fixture', active: true, versionId: 'v1', activeVersionId: 'v1' })
+    }
+    if (url.pathname === '/api/v1/workflows/w2') {
+      return Response.json({ id: 'w2', name: 'SARA — private fixture', active: false })
+    }
+    assert.equal(url.pathname, '/api/v1/executions')
+    assert.equal(url.searchParams.get('workflowId'), 'w1')
+    assert.equal(url.searchParams.get('includeData'), 'false')
+    assert.equal(url.searchParams.get('limit'), '1')
+    const status = url.searchParams.get('status')
+    assert.ok(['success', 'error'].includes(status))
+    return Response.json({ data: status === 'error' ? [{ startedAt: new Date(Date.now() - 60_000).toISOString() }] : [] })
+  }
+  const options = { baseUrl: 'https://n8n.example.test', apiKey: 'fixture-key', request }
+  const result = await refreshOperationsSummary({ workflows: [{ id: 'w1' }, { id: 'w2' }] }, options)
+  assert.equal(reads.length, 4)
+  assert.ok(reads.some(url => url.includes('status=success')))
+  assert.ok(reads.some(url => url.includes('status=error')))
+  assert.equal(result.domains.NORA.recentErrorsWithoutNewerSavedSuccess, 1)
+  assert.equal(result.domains.NORA.activeWithoutSavedSuccess, 1)
+  assert.equal(result.domains.SARA.inactive, 1)
+  assert.doesNotMatch(JSON.stringify(result), /private fixture|fixture-key/)
+  await assert.rejects(refreshOperationsSummary({ workflows: [{ id: 'w1' }, { id: 'w1' }] }, options), /unique workflow IDs/)
+  assert.equal(reads.length, 4)
 })
 
 test('Workspace Agents receive stable, aggregate-only submissions', async () => {

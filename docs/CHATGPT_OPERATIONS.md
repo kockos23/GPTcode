@@ -37,6 +37,14 @@ Na vytvorenie slovenského briefingu stačí Node a export n8n alebo agregovaný
 node .agents/skills/chief-of-staff-operations/audit.mjs /path/to/integration-status.json --briefing
 ```
 
+Ak má prostredie nastavené `N8N_BASE_URL` a `N8N_API_KEY`, nasledujúci príkaz najprv obnoví údaje priamo z n8n. Súbor `integration-status.json` určuje rozsah podľa ID workflowov. Príkaz robí iba požiadavky GET a pri exekúciách číta výhradne metadáta. Výstup je agregovaný briefing bez názvov workflowov. Prepínač `--json` vygeneruje rovnaké počty ako agregovaný JSON.
+
+```sh
+node scripts/refresh-operations-summary.mjs /path/to/integration-status.json
+```
+
+V prostredí s HTTP proxy použi Node s podporou `--use-env-proxy` a pridaj tento prepínač hneď za `node`.
+
 ## Workspace Agent
 
 Vlastník workspace vytvorí privátneho agenta **Chief of Staff Operations** bez pripojených aplikácií a s API kanálom. Do inštrukcií agenta vloží:
