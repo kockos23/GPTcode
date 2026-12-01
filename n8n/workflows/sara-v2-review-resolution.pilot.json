@@ -202,6 +202,71 @@
     },
     {
       "parameters": {
+        "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent($('Priprav aktualizáciu existujúceho riadku').item.json.targetFileId) + '?fields=id,name,parents,trashed' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "read-review-original",
+      "name": "Drive — over aktuálny stav originálu",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().map((item, index) => {\n  const prepared = $('Priprav aktualizáciu existujúceho riadku').itemMatching(index).json;\n  const file = item.json;\n  const moved = !file.error && file.trashed === false && file.id === prepared.targetFileId && file.name === prepared.fileName &&\n    Array.isArray(file.parents) && file.parents.includes(prepared.targetFolderId);\n  const json = moved ? prepared : { documentId: prepared.documentId, error: 'Drive nepotvrdil originál v očakávanom priečinku.' };\n  return { json, pairedItem: { item: index } };\n});"
+      },
+      "id": "verify-review-recovery",
+      "name": "Over už presunutý originál",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "review-original-verified-condition",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "review-original-verified",
+      "name": "Je originál v cieli?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        340
+      ]
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "https://sheets.googleapis.com/v4/spreadsheets/REPLACE_WITH_WOF_FINANCE_SHEET_ID/values:batchUpdate",
         "authentication": "predefinedCredentialType",
@@ -216,7 +281,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2200,
+        2860,
         0
       ],
       "onError": "continueRegularOutput"
@@ -224,14 +289,14 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "return $input.all().map((item, index) => {\n  const prepared = $('Over presun dokladu').itemMatching(index).json;\n  const responses = item.json.responses;\n  const saved = !item.json.error && Array.isArray(responses) && responses.length === prepared.body.data.length &&\n    responses.every((response, i) => response?.updatedRange === prepared.body.data[i].range ||\n      response?.updatedRange === prepared.body.data[i].range.replace('Doklady!', \"'Doklady'!\"));\n  const { documentId, targetFileId, targetFileUrl } = prepared;\n  const json = saved ? { documentId, ok: true, targetFileId, targetFileUrl } :\n    { documentId, ok: false, error: 'Sheets nepotvrdili zápis do registra.' };\n  return { json, pairedItem: { item: index } };\n});"
+        "jsCode": "return $input.all().map((item, index) => {\n  const prepared = $('Priprav aktualizáciu existujúceho riadku').itemMatching(index).json;\n  const responses = item.json.responses;\n  const saved = !item.json.error && Array.isArray(responses) && responses.length === prepared.body.data.length &&\n    responses.every((response, i) => response?.updatedRange === prepared.body.data[i].range ||\n      response?.updatedRange === prepared.body.data[i].range.replace('Doklady!', \"'Doklady'!\"));\n  const { documentId, targetFileId, targetFileUrl } = prepared;\n  const json = saved ? { documentId, ok: true, targetFileId, targetFileUrl } :\n    { documentId, ok: false, error: 'Sheets nepotvrdili zápis do registra.' };\n  return { json, pairedItem: { item: index } };\n});"
       },
       "id": "prepare-review-completion",
       "name": "Over zápis a priprav potvrdenie",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2420,
+        3080,
         0
       ]
     },
@@ -258,7 +323,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2640,
+        3300,
         0
       ]
     },
@@ -285,8 +350,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2420,
-        260
+        2860,
+        540
       ]
     }
   ],
@@ -408,7 +473,7 @@
         ],
         [
           {
-            "node": "Convex — zaznamenaj chybu dokladu",
+            "node": "Drive — over aktuálny stav originálu",
             "type": "main",
             "index": 0
           }
@@ -431,6 +496,46 @@
         [
           {
             "node": "Convex — potvrď dokončenie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drive — over aktuálny stav originálu": {
+      "main": [
+        [
+          {
+            "node": "Over už presunutý originál",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Over už presunutý originál": {
+      "main": [
+        [
+          {
+            "node": "Je originál v cieli?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Je originál v cieli?": {
+      "main": [
+        [
+          {
+            "node": "Sheets — aktualizuj existujúci riadok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Convex — zaznamenaj chybu dokladu",
             "type": "main",
             "index": 0
           }
