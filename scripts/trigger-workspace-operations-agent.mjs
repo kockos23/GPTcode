@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { auditIntegrations } from '../.agents/skills/chief-of-staff-operations/audit.mjs'
+import { auditIntegrations, normalizeOperationsSummary } from '../.agents/skills/chief-of-staff-operations/audit.mjs'
 
 const runsBeta = 'workspace_agent_runs=v1'
 const runIdPattern = /^apirun_[A-Za-z0-9_-]+$/
 const runStates = ['queued', 'in_progress', 'suspended', 'completed', 'failed']
 
-export function buildOperationsTrigger(inventory) {
-  const summary = auditIntegrations(inventory, { summaryOnly: true })
+export function buildOperationsTrigger(inputData) {
+  const summary = Array.isArray(inputData?.workflows)
+    ? auditIntegrations(inputData, { summaryOnly: true })
+    : normalizeOperationsSummary(inputData)
   const evidence = JSON.stringify(summary)
   const idempotencyKey = 'chief-of-staff-ops-v1-' + createHash('sha256').update(evidence).digest('hex')
   const input = [
@@ -46,8 +48,18 @@ export async function triggerOperationsAgent(inventory, { triggerId, accessToken
   if (response.status !== 202) {
     const requestId = response.headers.get('x-request-id')
     const reference = requestId && /^[A-Za-z0-9_-]{6,120}$/.test(requestId) ? ` [request ID ${requestId}]` : ''
-    const retry = response.status === 409 ? ' Check the agent activity before retrying.' : ''
-    throw new Error(`Workspace Agent rejected the trigger (HTTP ${response.status})${reference}${retry}`)
+    let detail = ''
+    if (response.status === 409) {
+      const problem = await response.json().catch(() => null)
+      const code = problem?.error?.code
+      if (code === 'insufficient_workspace_credits') {
+        detail = ' [code insufficient_workspace_credits] Ask a workspace admin to review credits and spending settings.'
+      } else {
+        detail = code === 'invalid_request_error' ? ' [code invalid_request_error]' : ''
+        detail += ' Check the agent activity before retrying.'
+      }
+    }
+    throw new Error(`Workspace Agent rejected the trigger (HTTP ${response.status})${reference}${detail}`)
   }
   const receipt = await response.json()
   let conversationUrl = null

@@ -84,6 +84,12 @@ test('Workspace Agents receive stable, aggregate-only submissions', async () => 
   assert.equal(preview.idempotencyKey, buildOperationsTrigger({
     ...inventory, workflows: [...inventory.workflows].reverse(),
   }).idempotencyKey)
+  const summary = auditIntegrations(inventory, { summaryOnly: true })
+  assert.deepEqual(buildOperationsTrigger({
+    ...summary, privateNote: 'Do not forward',
+    domains: { ...summary.domains, NORA: { ...summary.domains.NORA, privateNote: 'Do not forward' } },
+  }), preview)
+  assert.throws(() => buildOperationsTrigger({ ...summary, domains: {} }), /valid aggregate/)
   const options = {
     triggerId: 'agtch_fixture',
     accessToken: 'test-fixture-token',
@@ -112,6 +118,15 @@ test('Workspace Agents receive stable, aggregate-only submissions', async () => 
       status: 409, headers: { 'x-request-id': 'request-fixture' },
     }),
   }), { message: 'Workspace Agent rejected the trigger (HTTP 409) [request ID request-fixture] Check the agent activity before retrying.' })
+  for (const [code, detail] of [
+    ['insufficient_workspace_credits', ' [code insufficient_workspace_credits] Ask a workspace admin to review credits and spending settings.'],
+    ['invalid_request_error', ' [code invalid_request_error] Check the agent activity before retrying.'],
+    ['private_unrecognized_code', ' Check the agent activity before retrying.'],
+  ]) {
+    await assert.rejects(triggerOperationsAgent(inventory, {
+      ...options, request: async () => Response.json({ error: { code, message: 'private upstream message' } }, { status: 409 }),
+    }), { message: `Workspace Agent rejected the trigger (HTTP 409)${detail}` })
+  }
   await assert.rejects(triggerOperationsAgent(inventory, {
     ...options, request: async () => Response.json({ conversation_url: 'https://chatgpt.com.evil.test/c/run' }, { status: 202 }),
   }), /unexpected conversation URL/)

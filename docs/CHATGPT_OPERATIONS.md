@@ -51,7 +51,7 @@ Vlastník workspace vytvorí privátneho agenta **Chief of Staff Operations** be
 
 > Z dodaných súhrnných metrík priprav krátky slovenský prevádzkový prehľad pre NORA, SARA a VERA. Uveď čas exportu. Odporuč konkrétne kontroly v režime čítania. Pri chýbajúcom dôkaze použi „neoverené“ a nevykonávaj žiadne akcie.
 
-Pre získanie zobrazenia požiadavky a otestovanie formátu stačí príkaz bez `--send`:
+Pre zobrazenie požiadavky a otestovanie formátu použi príkaz bez `--send`. Prijíma pôvodný export aj agregovaný JSON z predošlého kroku.
 
 ```sh
 node scripts/trigger-workspace-operations-agent.mjs /path/to/integration-status.json
@@ -66,6 +66,8 @@ node scripts/trigger-workspace-operations-agent.mjs --status apirun_EXAMPLE
 ```
 
 Stav `completed` potvrdzuje dokončenie. Pri stave `failed` klient vypíše aj kategóriu chyby, ak ju API poskytne. Ak API vráti odkaz na konverzáciu, obsah odpovede skontroluj v nej. Pri HTTP 409 klient vypíše dostupné ID požiadavky. Pred ďalším spustením skontroluj aktivitu agenta, pretože z doterajších dvoch testov s HTTP 409 vznikli konverzácie s nedokončenými behmi.
+
+Pri HTTP 409 iba kód `insufficient_workspace_credits` potvrdzuje nedostatok kreditov. Kód `invalid_request_error` z uloženého pilotného pokusu príčinu neurčuje. Pri ďalšej diagnostike použite čas a ID pôvodnej požiadavky. Klient vypisuje tieto rozpoznané kódy a vynecháva telo odpovede.
 
 Pilot je na vyžiadanie. Jedno spoločné zhrnutie nad agregátmi znižuje počet volaní. Pred plánovaním alebo zapnutím platených behov over dostupnosť funkcií a dohodnutý limit spotreby.
 
