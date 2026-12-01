@@ -41,7 +41,15 @@
 - Never copy `.env.local`, secret values, credential IDs or Macaly internal files into Git.
 - Never delete repository-only files merely because a Macaly export does not contain them.
 - Assets containing personal or biometric images require explicit authorization before committing.
-- GitHub CI performs validation only. Deployment remains an explicit, separately authorized action.
+- The GitHub quality workflows validate changes. The separate GitHub Pages workflow publishes frontend changes after an authorized merge into `work` or a manual dispatch from `work` with `publish` enabled.
+
+## GitHub Pages artifact verification
+
+The Pages workflow builds and uploads the site before a separate job checks the exact artifact ID in the current workflow run. Publication starts only after GitHub lists that artifact. To validate a change to the Pages workflow without publishing the site, dispatch it with `publish` set to `false`.
+
+```bash
+gh workflow run pages-deploy.yml --ref <branch> -f publish=false
+```
 
 ## One-command verification
 
