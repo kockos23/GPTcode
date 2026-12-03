@@ -10,6 +10,8 @@ Povinné polia: `documentId`, `source`, `sourceFileId`, `sourceFileName`, `fileU
 
 `documentId` je idempotency key. Opakovanie rovnakej udalosti nevytvorí druhú položku a nesmie znovu otvoriť už dokončenú položku.
 
+`POST /integrations/n8n/finance-reviews/dismiss-inline-image` prijíma `documentId` a `sourceFileId` po overení zhody SHA-256 prílohy s obrázkom v tele pôvodnej správy. Položka musí pochádzať zo spätne doplnenej Gmail dávky, čakať na review a mať generický názov obrázka bez vyčítaných fakturačných údajov. Stav `DISMISSED` ju skryje z Review frontu a uchová jej históriu, súbor aj riadok registra.
+
 ## 2. Rozhodnutie v Macaly
 
 Vlastník vyberie skutočný dátum dodania a kategóriu. Pri `Doklady` a `Vystavene_FA` je povinná trojpísmenová mena. Convex uloží rozhodnutie so stavom `READY`; samotné UI nepresúva súbor a nezapisuje do Sheets.

@@ -20,7 +20,7 @@ Composio zostáva voliteľná výnimka pre jednorazové agentné úlohy, ktoré 
 
 | Oblasť | System of record | Poznámka |
 | --- | --- | --- |
-| Binárny účtovný doklad | Google Drive | Finálny súbor je uložený podľa dátumu dodania/DUZP. |
+| Binárny účtovný doklad | Google Drive | Faktúra sa uloží podľa dátumu dodania/DUZP alebo podľa dátumu vystavenia, ak údaj o dodaní chýba. |
 | Stav spracovania, review a audit | Convex | UI nečíta prevádzkový stav priamo zo Sheets. |
 | Zdrojová správa a príloha pred zaradením | Gmail | Pri nejasnom dátume ostáva príloha v Gmaili; Convex drží stabilné ID správy/prílohy. |
 | Banková transakcia | Convex + nemenný zdrojový výpis v Drive | Opakovaný import je idempotentný podľa účtu a ID operácie. |
@@ -33,6 +33,7 @@ Composio zostáva voliteľná výnimka pre jednorazové agentné úlohy, ktoré 
 
 - Trigger: Gmail label `WOF_FINANCE_INTAKE` cez natívny Gmail Trigger.
 - Každá príloha dostane idempotency key `gmail:<messageId>:<attachmentId>`.
+- Zo správ s PDF prílohou sa vynechajú genericky pomenované obrázky `image*.png/jpg/jpeg`, ktorých obsah sa zhoduje s vloženým obrázkom v HTML tej istej správy.
 - Text/OCR určí dátum dodania/DUZP, typ dokumentu a dôkaz použitý pri klasifikácii.
 - Emailový dátum, predmet ani názov súboru nikdy neurčuje účtovný mesiac.
 - Jednoznačný doklad sa uloží cez natívny Google Drive node a n8n zapíše výsledok do Convex.

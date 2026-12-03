@@ -41,7 +41,8 @@ Credential hodnoty ani API kľúče nesmú byť uložené v Gite.
 
 - Gmail trigger počas kontrolovaného testovania kontroluje každú minútu iba nové správy s prílohou za posledných sedem dní, ktoré prišli z autorizovanej adresy vlastníka, sú adresované na `finance@wofevents.com` alebo majú label `WOF_FINANCE_INTAKE`; predmet správy nie je súčasťou filtra.
 - Label `WOF_FINANCE_INTAKE` a odobratie z Inboxu sa udejú až keď je v tom istom behu vybavená každá podporovaná príloha správy: zapísaná do registra, odoslaná do review, alebo potvrdená ako trvalý duplikát. Správa, ktorej príloha ešte nie je vybavená, zostáva v Inboxe.
-- Doklady sa smerujú podľa dátumu dodania/DUZP; Stripe a bankové výpisy podľa konca explicitného obdobia.
+- Faktúry sa smerujú podľa dátumu dodania/DUZP. Keď údaj o dodaní chýba, mesiac určí dátum vystavenia z faktúry a register uvedie použitý zdroj. Stripe a bankové výpisy používajú koniec explicitného obdobia.
+- Gmail pri správe s PDF preskočí genericky pomenované obrázky `image*.png/jpg/jpeg`, ktorých binárny obsah sa zhoduje s obrázkom vloženým do HTML tej istej správy.
 - Dátum emailu, predmet a názov súboru neurčujú účtovný mesiac.
 - Automatické uloženie vyžaduje kompletné údaje, confidence aspoň 80 a existujúci overený cieľový priečinok.
 - Nejasný doklad ide iba do review registra a neukladá sa do `00_INBOX`.
@@ -81,7 +82,8 @@ Adresa `finance@wofevents.com` môže zostať na klasickom hostingu a preposiela
 Interný test bez Gmail/Drive/Sheets zápisov prešiel 28. 10. 2026 priamo v n8n runtime:
 
 - faktúra vystavená v októbri s dátumom dodania `2026-09-30` → `09/2026/Doklady`,
-- faktúra bez dátumu dodania → review bez automatického uploadu,
+- faktúra bez dátumu dodania, s dátumom vystavenia `2026-10-02` a ostatnými overenými údajmi → `10/2026/Doklady` a prázdny dátum dodania v registri,
+- faktúra bez dátumu dodania aj dátumu vystavenia → review bez automatického uploadu,
 - bankový výpis s koncom obdobia `2026-10-31` → `10/2026/Vypisy`,
 - Stripe report s koncom obdobia `2026-09-30` → `09/2026/Stripe`.
 

@@ -222,6 +222,24 @@ http.route({
 })
 
 http.route({
+  path: "/integrations/n8n/finance-reviews/dismiss-inline-image",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!await authorizedN8n(request)) {
+      return Response.json({ ok: false, code: "UNAUTHORIZED" }, { status: 401 })
+    }
+    const body = await request.json().catch(() => null) as null | Record<string, unknown>
+    const { documentId, sourceFileId } = body ?? {}
+    if (typeof documentId !== "string" || !/^WOF-sha256-[a-f0-9]{64}$/.test(documentId) ||
+      typeof sourceFileId !== "string" || !/^[\w-]{10,180}$/.test(sourceFileId)) {
+      return Response.json({ ok: false, code: "INVALID_PAYLOAD" }, { status: 400 })
+    }
+    const result = await ctx.runMutation(internal.financeReviews.dismissInlineImageFromN8n, { documentId, sourceFileId })
+    return Response.json(result, { status: result.ok ? 200 : result.code === "NOT_FOUND" ? 404 : 409 })
+  }),
+})
+
+http.route({
   path: "/integrations/n8n/finance-register",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
