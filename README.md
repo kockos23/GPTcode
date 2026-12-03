@@ -42,7 +42,7 @@ Macaly/Convex already manage the secret values used by the project. Never commit
 
 ## Finance routing rules
 
-- Incoming invoices are filed by the delivery/tax-point date read from the document.
+- Invoices are filed by the delivery/tax-point date read from the document. If it is absent, the explicit invoice issue date determines the month and the delivery date stays empty.
 - The email receipt date, file name, and subject never determine the accounting month.
 - Bank and Stripe reports use the end of their explicit report period.
 - Documents without trustworthy text or dates remain in the review queue and are not silently filed.

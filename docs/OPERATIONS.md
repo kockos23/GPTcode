@@ -53,6 +53,7 @@ Run `npm run finance:audit` for a read-only live n8n audit that does not require
 The live audit also verifies that Gmail, Drive and Telegram each have exactly one binary SHA-256 node, derive the persistent `sha256:` document identity and contain exactly one OpenAI extraction node. This preserves cross-channel deduplication before token-consuming extraction.
 
 The same audit locks the extraction safety contract: OpenAI storage is disabled, output uses a strict JSON schema, attachment content is treated only as data, and `deliveryDate` may never be inferred from email receipt time, filename, issue date or due date.
+Routing uses the explicit invoice issue date when extraction returns a missing delivery date. The issue date sets the month and the register notes the fallback. The delivery field keeps its extracted value.
 
 Monitoring isolation is audited in both directions. The SARA error allowlist must contain every finance workflow and no NORA workflow; the NORA monitor must contain the main NORA workflow and no SARA workflow.
 

@@ -62,7 +62,9 @@ export const upsertFromN8n = internalMutation({
       .withIndex("by_document_id", query => query.eq("documentId", args.documentId)).unique()
     const now = Date.now()
     if (existing) {
-      if (existing.status === "RESOLVED") return { id: existing._id, created: false }
+      if (existing.status === "RESOLVED" || existing.status === "DISMISSED") {
+        return { id: existing._id, created: false }
+      }
       await ctx.db.patch(existing._id, { ...args, updatedAt: now })
       return { id: existing._id, created: false }
     }
@@ -76,8 +78,32 @@ export const upsertFromN8n = internalMutation({
 export const listReviewRows = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const rows = await ctx.db.query("financeDocumentReviews").withIndex("by_updated_at").order("desc").take(100)
+    const rows = await ctx.db.query("financeDocumentReviews").withIndex("by_updated_at").order("desc")
+      .filter(query => query.neq(query.field("status"), "DISMISSED")).take(100)
     return rows.map(({ _id, _creationTime, ...fields }) => ({ id: _id, ...fields }))
+  },
+})
+
+export const dismissInlineImageFromN8n = internalMutation({
+  args: { documentId: v.string(), sourceFileId: v.string() },
+  handler: async (ctx, { documentId, sourceFileId }) => {
+    const row = await ctx.db.query("financeDocumentReviews")
+      .withIndex("by_document_id", query => query.eq("documentId", documentId)).unique()
+    if (!row || row.sourceFileId !== sourceFileId) return { ok: false, code: "NOT_FOUND" }
+    if (row.status === "DISMISSED") return { ok: true, code: "DISMISSED" }
+    if (row.status !== "REVIEW_REQUIRED" ||
+      !/^gmail-review-\d{4}-\d{2}-\d{2}$/.test(row.source) ||
+      !/^image\d*\.(?:png|jpe?g)$/i.test(row.sourceFileName) ||
+      row.supplier || row.invoiceNumber || row.totalAmount !== undefined ||
+      row.extractedDeliveryDate || row.extractedCategory || row.extractedCurrency) {
+      return { ok: false, code: "NOT_ELIGIBLE" }
+    }
+    await ctx.db.patch(row._id, {
+      status: "DISMISSED",
+      resolutionNote: "Overená zhoda s obrázkom v tele pôvodného e-mailu.",
+      updatedAt: Date.now(),
+    })
+    return { ok: true, code: "DISMISSED" }
   },
 })
 
@@ -100,6 +126,7 @@ export const setResolution = internalMutation({
     const row = await ctx.db.get(args.id)
     if (!row) return { ok: false, status: "NOT_FOUND" }
     if (row.status === "RESOLVED") return { ok: true, status: "RESOLVED" }
+    if (row.status === "DISMISSED") return { ok: false, status: "DISMISSED" }
     const { id, deliveryDate, category, currency, note, resolvedBy } = args
     await ctx.db.patch(id, {
       status: "READY", resolvedDeliveryDate: deliveryDate, resolvedCategory: category,
@@ -158,6 +185,6 @@ export const resolveFinanceReview = action({
     })
     return result.ok
       ? { ok: true, message: "Rozhodnutie je uložené a čaká na bezpečné dokončenie v n8n.", status: result.status }
-      : { ok: false, message: "Review položka už neexistuje.", status: result.status }
+      : { ok: false, message: result.status === "DISMISSED" ? "Položka bola vyradená z kontroly." : "Review položka už neexistuje.", status: result.status }
   },
 })

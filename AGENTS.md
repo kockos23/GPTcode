@@ -33,8 +33,8 @@ If documentation and implementation disagree, do not silently choose one. Verify
 
 ## Non-negotiable finance rules
 
-- File invoices by the delivery/tax-point date explicitly present in the document.
-- Never derive the accounting month from email receipt date, subject, filename, invoice issue date, upload time, or processing time.
+- File invoices by their explicit delivery/tax-point date. When that field is absent, use the explicit invoice issue date for routing and keep the delivery field empty.
+- Never derive the accounting month from email receipt date, subject, filename, due date, upload time, or processing time.
 - Bank and Stripe reports use the end of their explicit report period.
 - Missing, ambiguous, unsupported, or low-confidence data goes to review. Fail closed; never guess a destination.
 - A bank match is only a proposal. Marking an obligation paid requires an explicit user-confirmed, audited action.

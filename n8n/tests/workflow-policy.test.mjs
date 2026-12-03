@@ -144,6 +144,30 @@ test('Gmail source attachment identity avoids transient n8n file IDs', () => {
   assert.match(split.parameters.jsCode, /'gmail:' \+ messageId \+ ':' \+ attachmentId/)
 })
 
+test('Gmail skips matching signature images and keeps separately attached receipts', async () => {
+  const code = nodes.get('Rozdeľ podporované prílohy').parameters.jsCode
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+  const split = new AsyncFunction('$input', code)
+  const logo = Buffer.from('synthetic logo')
+  const photo = Buffer.from('synthetic receipt')
+  const image = { mimeType: 'image/png', fileName: 'image001.png' }
+  const pdf = { mimeType: 'application/pdf', fileName: 'invoice.pdf' }
+  const html = '<img src="data:image/png;base64,' + logo.toString('base64') + '">'
+  const messages = [
+    { json: { id: 'mixed', html }, binary: { attachment_0: image, attachment_1: pdf, attachment_2: image } },
+    { json: { id: 'photo-only', html }, binary: { attachment_0: image } },
+  ]
+  const seen = []
+  const output = await split.call({ helpers: { getBinaryDataBuffer(index, key) {
+    seen.push([index, key])
+    return key === 'attachment_0' ? logo : photo
+  } } }, { all: () => messages })
+  assert.deepEqual(seen, [[0, 'attachment_0'], [0, 'attachment_2']])
+  assert.deepEqual(output.map(item => [item.json.sourceMessageId, item.json.attachmentId, item.pairedItem.item]), [
+    ['mixed', 'attachment_1', 0], ['mixed', 'attachment_2', 0], ['photo-only', 'attachment_0', 1],
+  ])
+})
+
 test('content SHA-256 becomes the persistent document identity before dedupe', () => {
   const hash = nodes.get('SHA-256 obsahu prílohy')
   const merge = nodes.get('Spoj hash a prílohu')
@@ -173,7 +197,7 @@ test('content SHA-256 becomes the persistent document identity before dedupe', (
   assert.equal(Object.hasOwn(executionDedupe.parameters, 'dedupeValue'), false)
 })
 
-test('routing uses delivery or explicit report-period date and never 00_INBOX', () => {
+test('routing uses delivery, invoice issue date or explicit report-period end', () => {
   const parser = nodes.get('Validuj a zaraď podľa dodania')
   assert.ok(parser)
   assert.match(parser.parameters.jsCode, /deliveryDate/)
@@ -181,6 +205,28 @@ test('routing uses delivery or explicit report-period date and never 00_INBOX', 
   assert.match(parser.parameters.jsCode, /targetFolderId/)
   assert.equal(/:'1[A-Za-z0-9_-]{20,}'/.test(parser.parameters.jsCode), false)
   assert.equal(/00_INBOX/.test(serialized), false)
+  const validate = new Function('$input', '$execution', parser.parameters.jsCode)
+  const base = {
+    docType: 'faktura', destination: 'Doklady', docDate: '2026-10-02', deliveryDate: null,
+    supplier: 'Test supplier', totalAmount: 10, currency: 'EUR', confidence: 90,
+  }
+  const cases = [
+    [{ deliveryDate: '2026-09-30' }, ['2026-09', true, '2026-09-30', false]],
+    [{}, ['2026-10', true, '', true]],
+    [{ deliveryDate: '2026-09-31' }, ['', false, '', false]],
+    [{ docDate: null, dueDate: '2026-10-14' }, ['', false, '', false]],
+    [{ docType: 'blocek' }, ['', false, '', false]],
+    [{ confidence: 79 }, ['2026-10', false, '', true]],
+    [{ destination: 'Stripe', periodEndDate: '2026-11-30' }, ['2026-11', true, '', false]],
+    [{ destination: 'Vypisy' }, ['', false, '', false]],
+  ]
+  const items = cases.map(([fields]) => ({
+    json: { output_text: JSON.stringify({ ...base, ...fields }), meta: { documentKey: 'test-key' } },
+  }))
+  const result = validate({ all: () => items }, { id: 'test' })
+  assert.deepEqual(result.map(({ json }) => [
+    json.accountingPeriod, json.routeReady, json.deliveryDate, json.usesIssueDate,
+  ]), cases.map(([, expected]) => expected))
 })
 
 test('all twelve 2026 months have four sanitized Drive destinations', () => {
