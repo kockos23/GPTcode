@@ -14,6 +14,8 @@ describe("finance command lease", () => {
 
   it("recovers a processing command after a thirty minute worker failure", () => {
     expect(commandEligible("PROCESSING", now - 30 * 60_000, now)).toBe(true)
+    expect(commandEligible("PROCESSING", now - 30 * 60_000, now, 2)).toBe(true)
+    expect(commandEligible("PROCESSING", now - 30 * 60_000, now, 3)).toBe(false)
   })
 
   it("never reclaims completed commands and caps failed retries", () => {
