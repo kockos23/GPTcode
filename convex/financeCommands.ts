@@ -6,7 +6,7 @@ const COMMAND_LEASE_MS = 30 * 60 * 1000
 
 export function commandEligible(status: string, updatedAt: number, now: number, attempts = 0): boolean {
   return status === "PENDING"
-    || (status === "PROCESSING" && updatedAt <= now - COMMAND_LEASE_MS)
+    || (status === "PROCESSING" && attempts < 3 && updatedAt <= now - COMMAND_LEASE_MS)
     || (status === "FAILED" && attempts < 3 && updatedAt <= now - COMMAND_LEASE_MS)
 }
 
@@ -56,6 +56,14 @@ export const claimPending = internalMutation({
       ? await ctx.db.query("financeRegisterCommands")
         .withIndex("by_status", query => query.eq("status", "PROCESSING")).take(50)
       : []
+    for (const row of stale) {
+      if ((row.attempts ?? 0) < 3 || row.updatedAt > now - COMMAND_LEASE_MS) continue
+      await ctx.db.patch(row._id, {
+        status: "FAILED",
+        error: row.error?.trim() || "Príkaz sa nepodarilo dokončiť ani po troch pokusoch.",
+        updatedAt: now,
+      })
+    }
     const failed = pending.length + stale.length < 50
       ? await ctx.db.query("financeRegisterCommands")
         .withIndex("by_status", query => query.eq("status", "FAILED")).take(50)
@@ -98,15 +106,18 @@ export const complete = internalMutation({
     await ctx.db.patch(row._id, {
       status, resultMessage: args.message?.slice(0, 500), error: args.error?.slice(0, 500),
       processedAt: Date.now(), updatedAt: Date.now(),
+      // A rejected command is deterministic. Leaving it retryable would run again
+      // after the bank row is unlocked and could clear a newer confirmation.
+      ...(args.ok ? {} : { attempts: Math.max(row.attempts ?? 0, 3) }),
     })
-    if (args.ok && row.type === "MARK_PAID") {
+    if (row.type === "MARK_PAID") {
       const payload = row.payload && typeof row.payload === "object" ? row.payload as Record<string, unknown> : {}
       const rawTransactionId = typeof payload.bankTransactionId === "string" ? payload.bankTransactionId : ""
       const transactionId = rawTransactionId ? ctx.db.normalizeId("bankTransactions", rawTransactionId) : null
       if (transactionId) {
         const transaction = await ctx.db.get(transactionId)
         if (transaction?.matchStatus === "ČAKÁ NA ZÁPIS") {
-          await ctx.db.patch(transactionId, { matchStatus: "POTVRDENÁ" })
+          await ctx.db.patch(transactionId, { matchStatus: args.ok ? "POTVRDENÁ" : "NAVRHNUTÁ" })
         }
       }
     }

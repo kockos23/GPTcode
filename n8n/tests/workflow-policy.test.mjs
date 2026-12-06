@@ -529,6 +529,59 @@ test('finance command processor is direct, idempotent and ordered before registe
   assert.match(commandSerialized, /attempt.*Priprav idempotentné zápisy/)
   assert.equal(commandNodes.get('Finance commands — twice daily')?.parameters.rule.interval[0].expression, '18 7,17 * * *')
   assert.equal(registerSyncWorkflow.nodes[0].parameters.rule.interval[0].expression, '27 7,17 * * *')
+  assert.equal(commandWorkflow.connections['Priprav idempotentné zápisy'].main[0][0].node, 'Kontrola príkazu zlyhala?')
+  assert.equal(commandWorkflow.connections['Kontrola príkazu zlyhala?'].main[0][0].node, 'Convex — príkaz sa nedá zapísať')
+  assert.equal(commandWorkflow.connections['Kontrola príkazu zlyhala?'].main[1][0].node, 'Vyžaduje zápis do registra?')
+  assert.match(commandNodes.get('Convex — príkaz sa nedá zapísať')?.parameters.jsonBody, /ok:false/)
+})
+
+test('one rejected payment does not discard the rest of the finance command batch', () => {
+  const code = commandNodes.get('Priprav idempotentné zápisy')?.parameters.jsCode
+  const prepare = new Function('$', '$json', code)
+  const invoice = (id, amount, paidAmount, status = 'Neoverené') => {
+    const row = Array(37).fill('')
+    Object.assign(row, { 0: id, 15: 'EUR', 18: amount, 19: 'Bankový prevod', 20: status, 35: paidAmount })
+    return row
+  }
+  const pay = (commandId, amount) => ({
+    commandId, attempts: 1, type: 'MARK_PAID', createdAt: Date.parse('2026-12-06T08:00:00Z'),
+    payload: { documentIds: ['INV-1'], paymentDate: '2026-12-06', amount, reference: commandId },
+  })
+  const add = {
+    commandId: 'WOF-M-1', attempts: 1, type: 'ADD_PAYABLE', createdAt: Date.parse('2026-12-06T08:00:00Z'),
+    payload: { supplier: 'Dodávateľ', purpose: 'Služba', dueDate: '2026-12-20', amount: 12, currency: 'EUR', paymentMethod: 'Bankový prevod', deliveryDate: '2026-12-06' },
+  }
+  const run = commands => prepare(
+    () => ({ first: () => ({ json: { rows: commands } }) }),
+    { values: [['Doklad ID'], invoice('INV-1', 100, 0)] },
+  )
+  const split = run([pay('PAY-A', 60), pay('PAY-B', 60), add])
+  assert.equal(split.length, 3)
+  assert.equal(split[0].json.failed, undefined)
+  assert.equal(split[0].json.body.data.length, 1)
+  assert.equal(split[0].json.body.data[0].values[0][15], '60.00')
+  assert.equal(split[1].json.failed, true)
+  assert.match(split[1].json.error, /neplatná suma úhrady/)
+  assert.equal(split[1].json.body, undefined)
+  assert.equal(split[2].json.commandId, 'WOF-M-1')
+  assert.equal(split[2].json.body.data.length, 1)
+
+  const sequential = run([pay('PAY-C', 40), pay('PAY-D', 50)])
+  assert.deepEqual(sequential.map(item => item.json.failed), [undefined, undefined])
+  assert.equal(sequential[0].json.body.data[0].values[0][15], '40.00')
+  assert.equal(sequential[1].json.body.data[0].values[0][15], '90.00')
+
+  const missing = run([pay('PAY-E', 60), { ...pay('PAY-F', 10), payload: { ...pay('PAY-F', 10).payload, documentIds: ['MISSING'] } }])
+  assert.equal(missing[0].json.body.data.length, 1)
+  assert.match(missing[1].json.error, /niektorý doklad chýba/)
+
+  const alreadyPaid = prepare(
+    () => ({ first: () => ({ json: { rows: [pay('PAY-G', 100)] } }) }),
+    { values: [['Doklad ID'], invoice('INV-1', 100, 100, 'Uhradené')] },
+  )
+  assert.equal(alreadyPaid[0].json.failed, undefined)
+  assert.equal(alreadyPaid[0].json.body.data.length, 0)
+  assert.throws(() => prepare(() => ({ first: () => ({ json: { rows: [] } }) }), { values: [['Iná hlavička']] }))
 })
 
 test('Billdu pilot is read-only, bounded and manual until the response schema is verified', () => {
