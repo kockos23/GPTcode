@@ -508,6 +508,46 @@ test('SARA keeps finance review state linked to each item through mixed outcomes
   }
 })
 
+test('one review outside the folder map does not reject the rest of the batch', () => {
+  const run = (name, previous, incoming) => {
+    const jsCode = reviewNodes.get(name).parameters.jsCode
+    return new Function('$', '$input', jsCode)(source => ({ itemMatching: index => ({ json: previous(index, source) }) }),
+      { all: () => incoming.map(json => ({ json })) })
+  }
+  const row = (documentId, deliveryDate, extra = {}) => ({
+    documentId, sourceFileId: 'file-' + documentId, sourceFileName: documentId + '.pdf',
+    resolvedDeliveryDate: deliveryDate, resolvedCategory: 'Doklady', resolvedCurrency: 'EUR',
+    supplier: 'Dodavatel', invoiceNumber: 'FA-1', totalAmount: 10, ...extra,
+  })
+  const validated = run('Validuj review rozhodnutie', () => ({}), [
+    row('doc-2026', '2026-12-07'),
+    row('doc-2027', '2027-01-15'),
+    row('', '2026-12-07', { documentId: '', sourceFileId: '' }),
+  ])
+  assert.equal(validated.length, 3)
+  assert.equal(validated[0].json.error, '')
+  assert.equal(validated[0].json.documentId, 'doc-2026')
+  assert.match(validated[0].json.targetFolderId, /2026_12_DOKLADY/)
+  assert.equal(validated[0].pairedItem.item, 0)
+  assert.equal(validated[1].json.documentId, 'doc-2027')
+  assert.match(validated[1].json.error, /priečinok/)
+  assert.equal(validated[1].json.targetFolderId, undefined)
+  assert.equal(validated[1].pairedItem.item, 1)
+  assert.equal(validated[2].json.documentId, '')
+  assert.match(validated[2].json.error, /identita/)
+  const rows = [['Doklad ID'], ['doc-2026'], ['doc-2027']]
+  const prepared = run('Priprav aktualizáciu existujúceho riadku', index => validated[index].json, Array(3).fill({ values: rows }))
+  assert.equal(prepared[0].json.error, '')
+  assert.equal(prepared[0].json.targetFolderId, validated[0].json.targetFolderId)
+  assert.equal(prepared[0].json.body.data[0].range, 'Doklady!C2')
+  assert.equal(prepared[1].json.documentId, 'doc-2027')
+  assert.match(prepared[1].json.error, /priečinok/)
+  assert.equal(prepared[1].json.body, undefined)
+  assert.equal(prepared[1].json.targetFolderId, undefined)
+  assert.match(prepared[2].json.error, /identita/)
+  assert.equal(prepared[2].json.body, undefined)
+})
+
 test('finance register sync is direct, bounded and sanitized', () => {
   assert.equal(registerSyncWorkflow.nodes.some((node) => Object.hasOwn(node, 'credentials')), false)
   assert.equal(/composio/i.test(registerSyncSerialized), false)
