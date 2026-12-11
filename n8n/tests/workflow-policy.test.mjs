@@ -251,6 +251,48 @@ test('OpenAI extraction is schema constrained and preserves output budget', () =
   assert.match(prepare.parameters.jsCode, /reasoning:\{effort:'low'\}/)
 })
 
+test('a failed OpenAI extraction cannot be paired with the next document', () => {
+  const join = nodes.get('Spoj extrakciu a originál v2')
+  assert.equal(join.type, 'n8n-nodes-base.code')
+  assert.equal(join.parameters.mode, 'runOnceForAllItems')
+  assert.equal(workflow.connections['OpenAI — extrakcia dokladu v2'].main[0][0].node, join.name)
+  assert.equal(workflow.connections['OpenAI — extrakcia dokladu v2'].main[0][0].index, 0)
+  assert.deepEqual(
+    workflow.connections['Priprav extrakciu dokladu v2'].main[0].map((edge) => edge.node),
+    ['OpenAI — extrakcia dokladu v2'],
+  )
+  const originals = [
+    { json: { meta: { documentKey: 'sha256:aaa', originalFileName: 'first.pdf' } }, binary: { data: { fileName: 'first.pdf' } } },
+    { json: { meta: { documentKey: 'sha256:bbb', originalFileName: 'second.pdf' } }, binary: { data: { fileName: 'second.pdf' } } },
+  ]
+  const joinItems = new Function('$', '$input', join.parameters.jsCode)
+  const output = joinItems(
+    () => ({ all: () => originals }),
+    { all: () => [{ json: { output_text: '{"supplier":"Second"}' }, pairedItem: { item: 1 } }] },
+  )
+  assert.equal(output.length, 1)
+  assert.equal(output[0].json.meta.documentKey, 'sha256:bbb')
+  assert.equal(output[0].json.output_text, '{"supplier":"Second"}')
+  assert.equal(output[0].binary.data.fileName, 'second.pdf')
+  assert.equal(output[0].pairedItem.item, 1)
+  const both = joinItems(
+    () => ({ all: () => originals }),
+    { all: () => [
+      { json: { output_text: 'first' }, pairedItem: { item: 0 } },
+      { json: { output_text: 'second' }, pairedItem: 1 },
+    ] },
+  )
+  assert.deepEqual(both.map((item) => [item.json.output_text, item.json.meta.originalFileName, item.binary.data.fileName]), [
+    ['first', 'first.pdf', 'first.pdf'],
+    ['second', 'second.pdf', 'second.pdf'],
+  ])
+  const dropped = joinItems(
+    () => ({ all: () => originals }),
+    { all: () => [{ json: { output_text: 'orphan' } }, { json: { output_text: 'second' }, pairedItem: { item: 1 } }] },
+  )
+  assert.deepEqual(dropped.map((item) => item.json.meta.documentKey), ['sha256:bbb'])
+})
+
 test('unsafe documents branch to review while safe documents upload monthly', () => {
   const branch = workflow.connections['Je bezpečné automaticky zaradiť?']?.main
   assert.equal(branch?.[0]?.[0]?.node, 'Nahraj do mesačného priečinka')
