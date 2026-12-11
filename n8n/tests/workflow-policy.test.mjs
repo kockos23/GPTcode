@@ -578,3 +578,18 @@ test('live audit reports grouped error metadata without requesting execution pay
   assert.doesNotMatch(liveAuditScript, /includeData=true/)
 })
 
+
+test('NORA worker requires approval and routes both structured calendar contexts', () => {
+  const worker = fs.readFileSync(new URL('../../scripts/provision-command-worker.mjs', import.meta.url), 'utf8')
+  const code = worker.match(/const routeCode=`([^\x60]+)`/)?.[1]
+  assert.ok(code)
+  const getRoute = (contextType, approvalGranted) => {
+    const command = { contextType, approvalGranted, intent: 'CREATE_CALENDAR_EVENT' }
+    return new Function('$', code)(() => ({ item: { json: command } }))[0].json.route
+  }
+  for (const contextType of ['EmailCalendarEvent', 'CalendarEvent']) {
+    assert.equal(getRoute(contextType, false), 'WAITING_APPROVAL')
+    assert.equal(getRoute(contextType, true), 'CALENDAR')
+  }
+  assert.equal(getRoute('Task', true), 'UNSUPPORTED')
+})

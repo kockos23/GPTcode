@@ -23,13 +23,15 @@ test('calendar payloads are prepared before HTTP execution', () => {
 
 test('nested photo request schema does not close the n8n expression prematurely', () => {
   const photoSource = fs.readFileSync(new URL('../../scripts/add-nora-calendar-photo.mjs', import.meta.url), 'utf8')
-  const template = photoSource.match(/^\s+jsonBody: (`[^`]+`),$/m)?.[1]
+  const template = photoSource.match(/^const photoRequestExpression = (`[^`]+`)$/m)?.[1]
   assert.ok(template)
   const body = { text: { format: { schema: { properties: { title: { type: 'string' } } } } } }
   const expression = new Function('body', `return ${template}`)(body)
   assert.doesNotMatch(expression.slice(0, -2), /\}\}/)
   const image = 'data:image/png;base64,TEST'
   const request = JSON.parse(new Function('$json', `return ${expression.slice(3, -2)}`)({ image }))
+  assert.match(photoSource, /request\.parameters\.jsonBody = photoRequestExpression/)
+  assert.match(photoSource, /jsonBody: photoRequestExpression/)
   assert.deepEqual(request.text, body.text)
   assert.equal(request.input[0].content[0].image_url, image)
 })

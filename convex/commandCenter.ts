@@ -1,10 +1,11 @@
 import { v } from "convex/values"
 import { api, internal } from "./_generated/api"
 import { action } from "./_generated/server"
+import { buildCalendarEvent } from "../scripts/calendar-command-payload.mjs"
 import { parseTaskCommand } from "./taskCommandLogic"
 
 function classify(command: string) {
-  const normalized = command.toLocaleLowerCase("sk")
+  const normalized = command.toLocaleLowerCase("sk").normalize("NFD").replace(/\p{M}/gu, "")
   if (/draft|odpoved|reply/.test(normalized)) {
     return { intent: "DRAFT_EMAIL_REPLY", targetApp: "Gmail", approval: "Pred odoslaním", agent: "COS" }
   }
@@ -74,9 +75,14 @@ export const submitCommand = action({
     if (!command) throw new Error("Napíš príkaz, ktorý má Chief of Staff spracovať.")
     if (command.length > 5_000) throw new Error("Príkaz je príliš dlhý. Skráť ho pod 5 000 znakov.")
 
-    const classified = args.contextType === "EmailCalendarEvent"
+    const structuredCalendar = args.contextType === "EmailCalendarEvent" || args.contextType === "CalendarEvent"
+    if (structuredCalendar) buildCalendarEvent({ commandId: "preview", contextId: args.contextId ?? "" })
+    const classified = structuredCalendar
       ? { intent: "CREATE_CALENDAR_EVENT", targetApp: "Google Calendar", approval: "Pred vykonaním", agent: "NORA" }
       : classify(command)
+    if (!structuredCalendar && classified.intent === "CREATE_CALENDAR_EVENT") {
+      throw new Error("CALENDAR_DRAFT_REQUIRED")
+    }
     const assignedAgent = args.agentId?.trim() || classified.agent
     const saved = await ctx.runMutation(internal.chiefOfStaff.createCommand, {
       command, contextType: args.contextType ?? "General", contextId: args.contextId ?? "",
