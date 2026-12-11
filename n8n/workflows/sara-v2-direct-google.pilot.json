@@ -194,13 +194,12 @@
     },
     {
       "parameters": {
-        "mode": "combine",
-        "combineBy": "combineByPosition",
-        "options": {}
+        "mode": "runOnceForAllItems",
+        "jsCode": "const originals = $('Priprav extrakciu dokladu v2').all();\nconst out = [];\nfor (const item of $input.all()) {\n  const paired = item.pairedItem;\n  const sourceIndex = typeof paired === 'number' ? paired : Array.isArray(paired) ? paired[0]?.item : paired?.item;\n  const original = Number.isInteger(sourceIndex) ? originals[sourceIndex] : undefined;\n  if (!original?.json?.meta || !original.binary?.data) continue;\n  out.push({\n    json: { ...item.json, meta: original.json.meta },\n    binary: original.binary,\n    pairedItem: { item: sourceIndex },\n  });\n}\nreturn out;\n"
       },
       "name": "Spoj extrakciu a originál v2",
-      "type": "n8n-nodes-base.merge",
-      "typeVersion": 3,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         3120,
         0
@@ -1378,11 +1377,6 @@
             "node": "OpenAI — extrakcia dokladu v2",
             "type": "main",
             "index": 0
-          },
-          {
-            "node": "Spoj extrakciu a originál v2",
-            "type": "main",
-            "index": 1
           }
         ]
       ]
