@@ -36,7 +36,7 @@ const post=(url,body)=>({method:"POST",url,authentication:"genericCredentialType
 const routeCode=`const command=$('Split commands').item.json;
 const needsApproval=['CREATE_CALENDAR_EVENT','SAVE_ATTACHMENT_TO_DRIVE'].includes(command.intent)&&!command.approvalGranted;
 const externalWofDraft=command.intent==='DRAFT_EMAIL_REPLY'&&String(command.contextId||'').startsWith('imap:tomas.kocner@wofevents.com:');
-const structuredCalendar=command.intent==='CREATE_CALENDAR_EVENT'&&command.contextType==='EmailCalendarEvent';
+const structuredCalendar=command.intent==='CREATE_CALENDAR_EVENT'&&['EmailCalendarEvent','CalendarEvent'].includes(command.contextType);
 const route=needsApproval?'WAITING_APPROVAL':structuredCalendar?'CALENDAR':command.intent==='TRIAGE_EMAIL'?'TRIAGE':externalWofDraft?'IMAP_DRAFT':command.intent==='DRAFT_EMAIL_REPLY'?'DRAFT':'UNSUPPORTED';
 return [{json:{...command,route}}];`
 const prepareTriageCode=`const command=$('Route command').item.json;const parts=String(command.contextType||'').split('|');if(parts[0]!=='EmailTriage')throw new Error('Neplatný triage kontext');const decode=value=>{try{return decodeURIComponent(String(value||''))}catch{return ''}};const state=parts[1],folder=decode(parts[2]),previousFolder=decode(parts[3]),sourceAccount=decode(parts[4]);if(!['INBOX','ARCHIVED','MOVED'].includes(state))throw new Error('Neplatný cieľový stav');const customLabel=name=>name?'Chief HQ - '+name:'';return [{json:{command,state,folder,previousFolder,sourceAccount,targetLabel:customLabel(folder),previousLabel:customLabel(previousFolder),provider:'imap:'===String(command.contextId||'').slice(0,5)?'IMAP':'GMAIL'}}];`

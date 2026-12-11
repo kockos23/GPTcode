@@ -48,3 +48,20 @@ it('shows approval for the queued calendar command only once it is ready', async
   fireEvent.click(screen.getByRole('button', { name: 'Schváliť vykonanie' }))
   await waitFor(() => expect(decide).toHaveBeenCalledExactlyOnceWith({ commandId: command.id, decision: 'APPROVE' }))
 })
+
+it.each(['Dashboard', 'NORA workspace'] as const)('queues a structured event from %s', async channel => {
+  const submitCommand = vi.fn(async () => ({ id: 'calendar-command' }))
+  const onQueued = vi.fn()
+  render(<EmailCalendarDraft title="Plánovanie" channel={channel} submitCommand={submitCommand}
+    onQueued={onQueued} onClose={vi.fn()} />)
+
+  fireEvent.change(screen.getByLabelText('Začiatok'), { target: { value: '2026-12-02T14:30' } })
+  fireEvent.change(screen.getByLabelText('Koniec'), { target: { value: '2026-12-02T14:45' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Zaradiť na schválenie' }))
+
+  await waitFor(() => expect(onQueued).toHaveBeenCalledWith('calendar-command'))
+  expect(submitCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    contextType: 'CalendarEvent', channel, agentId: 'NORA',
+    contextId: JSON.stringify({ title: 'Plánovanie', start: '2026-12-02T14:30', end: '2026-12-02T14:45' }),
+  }))
+})

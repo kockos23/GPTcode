@@ -4,13 +4,14 @@ import { buildCalendarEvent } from '../../scripts/calendar-command-payload.mjs'
 type CalendarCommand = {
   command: string
   contextId: string
-  contextType: 'EmailCalendarEvent'
-  channel: 'Inbox Radar'
+  contextType: 'EmailCalendarEvent' | 'CalendarEvent'
+  channel: 'Inbox Radar' | 'Dashboard' | 'NORA workspace'
   agentId: 'NORA'
 }
 
-export function EmailCalendarDraft({ title, submitCommand, onQueued, onClose }: {
+export function EmailCalendarDraft({ title, submitCommand, onQueued, onClose, channel = 'Inbox Radar' }: {
   title: string
+  channel?: CalendarCommand['channel']
   submitCommand: (command: CalendarCommand) => Promise<{ id: string }>
   onQueued: (commandId: string) => void
   onClose: () => void
@@ -34,7 +35,7 @@ export function EmailCalendarDraft({ title, submitCommand, onQueued, onClose }: 
     try {
       const saved = await submitCommand({
         command: `Vytvoriť udalosť „${draft.title.trim()}“ · ${draft.start.replace('T', ' ')} až ${draft.end.replace('T', ' ')} (Bratislava)`,
-        contextType: 'EmailCalendarEvent', contextId, channel: 'Inbox Radar', agentId: 'NORA',
+        contextType: channel === 'Inbox Radar' ? 'EmailCalendarEvent' : 'CalendarEvent', contextId, channel, agentId: 'NORA',
       })
       onQueued(saved.id)
     } catch {
@@ -45,7 +46,7 @@ export function EmailCalendarDraft({ title, submitCommand, onQueued, onClose }: 
   }
 
   return <form className="email-event-form" onSubmit={event => { event.preventDefault(); void submit() }}>
-    <h3>Návrh udalosti z e-mailu</h3>
+    <h3>{channel === 'Inbox Radar' ? 'Návrh udalosti z e-mailu' : 'Návrh udalosti'}</h3>
     <label>Názov<input required maxLength={300} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
     <label>Začiatok<input required type="datetime-local" value={draft.start} onChange={event => setDraft({ ...draft, start: event.target.value })} /></label>
     <label>Koniec<input required type="datetime-local" min={draft.start || undefined} value={draft.end} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>

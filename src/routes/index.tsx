@@ -210,14 +210,6 @@ const aiTasks: AITask[] = [
   { id:'H010', projectId:'P016', title:'Importovať ChatGPT export a spraviť deduplikáciu', assignee:'ChatGPT', output:'820 konverzácií, 45 nápadov a 28 mechaník v riadiacom Sheete', status:'Hotové', approval:'Hotovo · čaká sa na Tomášovu revíziu' },
 ]
 
-const events = [
-  { date:'20. okt', time:'17:00', title:'AI Search Masterclass', type:'Webinár' },
-  { date:'20. okt', time:'23:00', title:'Charlie Morgan – live session', type:'Online' },
-  { date:'21. okt', time:'18:00', title:'AI agenti', type:'Webinár' },
-  { date:'22. okt', time:'20:00', title:'Pitva mozgu', type:'Online' },
-  { date:'1.–5. nov', time:'20:00', title:'Online Summit', type:'Summit' },
-]
-
 const navItems: { id: View; label: string; icon: LucideIcon; portrait?:string }[] = [
   { id:'home', label:'Dnes', icon:LayoutDashboard },
   { id:'inbox', label:'Inbox Radar', icon:Inbox },
@@ -449,7 +441,7 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
     : !live ? 'Čakám na prehľad'
     : live.sourceErrors.length ? 'Niektoré zdroje hlásia chybu · '+lastSync
     : freshCalendar ? 'Posledná synchronizácia · '+lastSync : 'Starší prehľad · posledná synchronizácia '+lastSync
-  const todayEvents = (freshCalendar ? live.calendar : [])
+  const todayEvents = (live?.calendar ?? [])
     .filter(event => calendarEventOccursOn(event, today))
     .sort((a,b)=>Number(b.allDay)-Number(a.allDay) || Date.parse(a.start)-Date.parse(b.start))
   const liveEvents=live?.calendar.map(item=>{
@@ -460,7 +452,7 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
       title:item.title, type:'Kalendár', url:item.url,
     }
   })
-  const displayedEvents=live ? (liveEvents ?? []) : events.map(item=>({...item,url:''}))
+  const displayedEvents = liveEvents ?? []
   const personalTasks=openPersonalTasks.slice(0,5)
   const queueCommand=async()=>{
     if(!commandText.trim()) return
@@ -471,7 +463,14 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
       setCommandText('');setCommandContext(null);setCommandState('done')
       await refreshBriefing()
       window.setTimeout(()=>setCommandState('idle'),2600)
-    } catch { setCommandState('error') }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('CALENDAR_DRAFT_REQUIRED')) {
+        go('calendar')
+        setCommandState('idle')
+        return
+      }
+      setCommandState('error')
+    }
   }
   const prepareEmailCommand=async(email:LiveBriefing['emails'][number],kind:'draft'|'event'|'attachment')=>{
     if(kind==='event'){
@@ -510,11 +509,11 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
         </div>
         <div className="rpm-agenda">
           <h4>Dnes v kalendári</h4>
-          {!freshCalendar ? <p className="rpm-empty">{live ? 'Kalendár čaká na dnešnú synchronizáciu.' : 'Načítavam kalendár…'}</p>
-            : todayEvents.length > 0 ? <ul>{todayEvents.slice(0,4).map(event=><li key={(event.calendarId??'')+':'+event.id}>
+          {live && !freshCalendar && <p className="rpm-empty">Starší prehľad · {lastSync}</p>}
+          {todayEvents.length > 0 ? <ul>{todayEvents.slice(0,4).map(event=><li key={(event.calendarId??'')+':'+event.id}>
               <small>{calendarTimeRange(event)}</small>
               <strong>{event.title}</strong>
-            </li>)}</ul> : <p className="rpm-empty">Na dnes nemáš naplánované udalosti.</p>}
+            </li>)}</ul> : <p className="rpm-empty">{!live ? (briefingState === 'loading' ? 'Načítavam kalendár…' : 'Prehľad kalendára nie je dostupný.') : !freshCalendar || live.sourceErrors.length ? 'Dnešné udalosti sa zatiaľ nedajú overiť.' : 'V poslednej synchronizácii nie sú dnešné udalosti.'}</p>}
           <button className="text-link" onClick={()=>go('calendar')}>{todayEvents.length>4?`Všetky udalosti (${todayEvents.length})`:'Otvoriť kalendár'} <ArrowRight size={14}/></button>
         </div>
       </div>
@@ -555,7 +554,8 @@ function HomeView({ pending, projects, openTasks, tasks, go, openProject, live, 
 
       <div className="command-side">
         <section className="panel calendar-panel">
-          <SectionTitle eyebrow="Kalendár" title="Najbližšie udalosti" action={<button className="text-link" onClick={()=>go('calendar')}>{displayedEvents.length} <ChevronRight size={14}/></button>}/>
+          <SectionTitle eyebrow="Kalendár" title="Najbližšie udalosti" action={<button className="text-link" onClick={()=>go('calendar')}>{live ? displayedEvents.length : '—'} <ChevronRight size={14}/></button>}/>
+          {!live && <p className="rpm-empty">Prehľad kalendára nie je dostupný.</p>}
           <div className="events-grid compact-events">{displayedEvents.slice(0,10).map((event,index)=><a className="event-row" href={event.url||undefined} target={event.url?'_blank':undefined} rel={event.url?'noreferrer':undefined} key={event.title+index}><span className="event-date"><strong>{event.date.split(' ')[0]}</strong><small>{event.date.split(' ').slice(1).join(' ')}</small></span><span className="event-copy"><strong>{event.title}</strong><small>{event.time}</small></span></a>)}</div>
         </section>
         <section className="panel decisions-preview">
@@ -695,6 +695,9 @@ function InboxRadarView({live,go,refreshBriefing}:{live:LiveBriefing|null;go:(vi
 }
 
 function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
+  const submitCommand = useAction(api.commandCenter.submitCommand)
+  const [showDraft, setShowDraft] = useState(false)
+  const [calendarCommandId, setCalendarCommandId] = useState('')
   const [calendarFilter,setCalendarFilter]=useState('ALL')
   const [activeDate,setActiveDate]=useState(()=>bratislavaDay.format(new Date()))
   const [selectedId,setSelectedId]=useState<string|null>(null)
@@ -711,12 +714,17 @@ function CalendarView({live,go}:{live:LiveBriefing|null;go:(view:View)=>void}) {
   return <div className="page workspace-page calendar-workspace">
     <section className="workspace-heading calendar-heading">
       <div><p className="eyebrow">Chief of Staff HQ / Kalendár & časový harmonogram</p><h2>Kalendár · {dayLabel}</h2><p>Prehľad dňa, prepojené meetingy a AI príprava na schôdzky od Nory.</p></div>
-      <div className="workspace-heading-actions"><button onClick={()=>go('home')}><Sparkles size={15}/> Briefing ku všetkým schôdzkam</button></div>
+      <div className="workspace-heading-actions"><button onClick={()=>setShowDraft(true)}><Plus size={15}/> Pridať udalosť</button><button onClick={()=>go('home')}><Sparkles size={15}/> Briefing ku všetkým schôdzkam</button></div>
     </section>
+    {showDraft && <EmailCalendarDraft title="" channel="Dashboard" submitCommand={submitCommand}
+      onClose={()=>setShowDraft(false)} onQueued={id=>{setShowDraft(false);setCalendarCommandId(id)}} />}
+    {calendarCommandId && <CommandActivity highlightId={calendarCommandId} onlyHighlighted />}
     <div className="calendar-toolbar"><div className="week-strip">{weekDays.map(date=><button key={date.toISOString()} className={bratislavaDay.format(date)===activeDate?'active':''} aria-pressed={bratislavaDay.format(date)===activeDate} onClick={()=>{setActiveDate(bratislavaDay.format(date));setSelectedId(null)}}><small>{date.toLocaleDateString('sk-SK',{weekday:'short',timeZone:'Europe/Bratislava'}).replace('.','')}</small><strong>{date.toLocaleDateString('sk-SK',{day:'numeric',timeZone:'Europe/Bratislava'})}</strong></button>)}</div><div className="calendar-modes"><button onClick={()=>{setActiveDate(bratislavaDay.format(new Date()));setSelectedId(null)}}>Dnes</button><select aria-label="Filtrovať kalendár" value={calendarFilter} onChange={e=>setCalendarFilter(e.target.value)}><option value="ALL">Všetky kalendáre</option>{calendars.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></div></div>
     <div className="calendar-summary"><div><small>Udalosti vo vybraný deň</small><strong>{live ? events.length : "—"}</strong></div><div><small>Posledná synchronizácia</small><strong>{live ? briefingTimestamp.format(live.generatedAt) : "—"}</strong></div></div>
     <div className="calendar-layout">
       <section className="schedule-list">
+    {live && bratislavaDay.format(live.generatedAt) !== bratislavaDay.format(new Date()) &&
+      <p role="status">Zobrazuje sa starší prehľad z {briefingTimestamp.format(live.generatedAt)}.</p>}
         {events.map((event,index)=><button key={event.id} className={(selected?.id===event.id?'selected ':'')+(index===0?'featured':'')} onClick={()=>setSelectedId(event.id)}>
           <span className="schedule-time"><strong>{event.allDay?'Celý deň':bratislavaTime.format(event.startDate)}</strong><small>{event.allDay?'Kalendár':Number.isFinite(event.endDate.getTime())?bratislavaTime.format(event.endDate):''}</small></span>
           <span className="schedule-copy"><small>{index===0?'Najbližší meeting':event.calendarName??'Kalendár'}</small><strong>{event.title}</strong><span>{event.allDay?'Celodenná udalosť':event.calendarName??'Kalendár'}</span></span>
