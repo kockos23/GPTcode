@@ -526,7 +526,10 @@ test('finance command processor is direct, idempotent and ordered before registe
   assert.match(commandNodes.get('Priprav idempotentné zápisy')?.parameters.jsCode, /attempt:command\.attempts/)
   assert.match(commandNodes.get('Priprav idempotentné zápisy')?.parameters.jsCode, /existing>=1/)
   assert.equal(commandNodes.get('Convex — načítaj príkazy')?.parameters.method, 'POST')
-  assert.match(commandSerialized, /attempt.*Priprav idempotentné zápisy/)
+  const confirmCommand = commandNodes.get('Convex — potvrď príkaz')?.parameters.jsonBody ?? ''
+  assert.match(confirmCommand, /\$\('Priprav idempotentné zápisy'\)\.item\.json\.commandId/)
+  assert.match(confirmCommand, /\$\('Priprav idempotentné zápisy'\)\.item\.json\.attempt/)
+  assert.doesNotMatch(confirmCommand, /\$node\[/)
   assert.equal(commandNodes.get('Finance commands — twice daily')?.parameters.rule.interval[0].expression, '18 7,17 * * *')
   assert.equal(registerSyncWorkflow.nodes[0].parameters.rule.interval[0].expression, '27 7,17 * * *')
 })
