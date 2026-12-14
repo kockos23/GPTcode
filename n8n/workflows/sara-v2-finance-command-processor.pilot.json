@@ -109,7 +109,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({commandId: $('Priprav idempotentné zápisy').item.json.commandId, attempt: $node[\"Priprav idempotentné zápisy\"].json.attempt, ok: true, message: 'Zapísané do WOF Finance registra'}) }}",
+        "jsonBody": "={{ JSON.stringify({commandId: $('Priprav idempotentné zápisy').item.json.commandId, attempt: $('Priprav idempotentné zápisy').item.json.attempt, ok: true, message: 'Zapísané do WOF Finance registra'}) }}",
         "options": {}
       },
       "id": "complete-finance-command",
