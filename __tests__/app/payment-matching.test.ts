@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { findBestPayableMatch, type MatchablePayable, type MatchableTransaction } from "../../convex/paymentMatching"
-import { paymentMatchIsLocked } from "../../convex/bankStatements"
+import { assignUniquePayableProposals, findBestPayableMatch, type MatchablePayable, type MatchableTransaction } from "../../convex/paymentMatching"
+import { paymentMatchHoldsPayable, paymentMatchIsLocked } from "../../convex/bankStatements"
 
 const transaction: MatchableTransaction = {
   id: "tx-1", amount: -120, currency: "EUR", bookedOn: "2026-10-05",
@@ -70,6 +70,29 @@ describe("payment matching", () => {
     expect(paymentMatchIsLocked("POTVRDENÁ")).toBe(true)
     expect(paymentMatchIsLocked("ZAMIETNUTÁ")).toBe(true)
     expect(paymentMatchIsLocked("NAVRHNUTÁ")).toBe(false)
+    expect(paymentMatchHoldsPayable("ČAKÁ NA ZÁPIS")).toBe(true)
+    expect(paymentMatchHoldsPayable("POTVRDENÁ")).toBe(true)
+    expect(paymentMatchHoldsPayable("NAVRHNUTÁ")).toBe(false)
+  })
+
+  it("does not propose the same payable for two equally strong bank payments", () => {
+    const first = findBestPayableMatch(transaction, [payable])
+    const second = findBestPayableMatch({ ...transaction, id: "tx-2" }, [payable])
+    expect(first?.payableId).toBe("doc-1")
+    expect(second?.payableId).toBe("doc-1")
+    expect(assignUniquePayableProposals([
+      { transactionId: "tx-1", payableId: "doc-1", score: first!.score, reason: first!.reason },
+      { transactionId: "tx-2", payableId: "doc-1", score: second!.score, reason: second!.reason },
+    ])).toEqual([])
+  })
+
+  it("keeps the stronger of two proposals for one payable", () => {
+    expect(assignUniquePayableProposals([
+      { transactionId: "tx-weak", payableId: "doc-1", score: 80, reason: "weak" },
+      { transactionId: "tx-strong", payableId: "doc-1", score: 130, reason: "strong" },
+    ])).toEqual([
+      { transactionId: "tx-strong", payableId: "doc-1", score: 130, reason: "strong" },
+    ])
   })
 })
 

@@ -1,10 +1,13 @@
 import { v } from "convex/values"
 import { api, internal } from "./_generated/api"
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server"
-import { findBestPayableMatch } from "./paymentMatching"
+import { assignUniquePayableProposals, findBestPayableMatch } from "./paymentMatching"
 
 export function paymentMatchIsLocked(status: string): boolean {
   return ["ČAKÁ NA ZÁPIS", "POTVRDENÁ", "ZAMIETNUTÁ"].includes(status)
+}
+export function paymentMatchHoldsPayable(status: string): boolean {
+  return status === "ČAKÁ NA ZÁPIS" || status === "POTVRDENÁ"
 }
 export function bankStatementNeedsResume(status: string): boolean {
   return status !== "NAČÍTANÝ"
@@ -420,6 +423,26 @@ export const getTransactionById = internalQuery({
   },
 })
 
+export const payableHasActiveBankMatch = internalQuery({
+  args: {
+    payableIds: v.array(v.string()),
+    exceptTransactionId: v.optional(v.id("bankTransactions")),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    for (const payableId of args.payableIds) {
+      if (!payableId) continue
+      const holders = await ctx.db.query("bankTransactions")
+        .withIndex("by_matched_payable", query => query.eq("matchedPayableId", payableId))
+        .collect()
+      if (holders.some(row => row._id !== args.exceptTransactionId && paymentMatchHoldsPayable(row.matchStatus))) {
+        return true
+      }
+    }
+    return false
+  },
+})
+
 export const setMatchProposals = internalMutation({
   args: {
     evaluatedIds: v.array(v.id("bankTransactions")),
@@ -485,23 +508,27 @@ export const proposePaymentMatches = action({
       ctx.runQuery(internal.bankStatements.listStatementRows, {}),
     ])
     if (!payableResult.ok) return { ok: false, message: payableResult.message, evaluated: 0, proposed: 0 }
+    const heldPayableIds = new Set(statementRows.transactions
+      .filter(transaction => paymentMatchHoldsPayable(transaction.matchStatus) && transaction.matchedPayableId)
+      .map(transaction => transaction.matchedPayableId))
+    const openPayables = payableResult.rows.filter(row => !heldPayableIds.has(row.id))
     const candidates = statementRows.transactions.filter(transaction =>
       !paymentMatchIsLocked(transaction.matchStatus),
     )
-    const proposals = candidates.flatMap(transaction => {
+    const proposals = assignUniquePayableProposals(candidates.flatMap(transaction => {
       const match = findBestPayableMatch({
         id: String(transaction.id), amount: transaction.amount, currency: transaction.currency,
         bookedOn: transaction.bookedOn, counterpartyName: transaction.counterpartyName,
         variableSymbol: transaction.variableSymbol, note: transaction.note,
         recipientMessage: transaction.recipientMessage,
-      }, payableResult.rows)
+      }, openPayables)
       return match ? [{
         transactionId: transaction.id,
         payableId: match.payableId,
         score: match.score,
         reason: match.reason,
       }] : []
-    })
+    }))
     await ctx.runMutation(internal.bankStatements.setMatchProposals, {
       evaluatedIds: candidates.map(transaction => transaction.id), proposals,
     })
@@ -531,11 +558,20 @@ export const confirmPaymentMatch = action({
     if (!payableResult.ok) return { ok: false, message: payableResult.message }
     const selected = payableResult.rows.find(row => row.id === transaction.matchedPayableId)
     if (!selected) return { ok: false, message: "Navrhnutý doklad už v registri nie je." }
+    const paymentStatus = selected.paymentStatus.trim().toLocaleLowerCase("sk")
+    if (["uhradené", "uhradene", "paid", "zaplatené", "zaplatene"].includes(paymentStatus)) {
+      return { ok: false, message: "Navrhnutý doklad už je uhradený." }
+    }
     const normalizedAmount = selected.amount.replace(/\s/g, "").replace(",", ".")
     const documentIds = payableResult.rows.filter(row =>
       row.supplier === selected.supplier && row.invoiceNumber === selected.invoiceNumber &&
       row.currency === selected.currency && row.amount.replace(/\s/g, "").replace(",", ".") === normalizedAmount,
     ).map(row => row.id)
+    if (await ctx.runQuery(internal.bankStatements.payableHasActiveBankMatch, {
+      payableIds: documentIds, exceptTransactionId: transaction.id,
+    })) {
+      return { ok: false, message: "Tento doklad už má inú bankovú úhradu vo fronte alebo potvrdenú." }
+    }
     const result = await ctx.runAction(api.financeCommands.markPayablePaidManually, {
       documentIds,
       paymentDate: transaction.bookedOn,
