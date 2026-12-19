@@ -108,3 +108,27 @@ export function findBestPayableMatch(
   return candidates[0]
 }
 
+export type PayableMatchProposal<T extends string = string> = {
+  transactionId: T
+  payableId: string
+  score: number
+  reason: string
+}
+
+export function assignUniquePayableProposals<T extends string>(
+  proposals: Array<PayableMatchProposal<T>>,
+): Array<PayableMatchProposal<T>> {
+  const grouped = new Map<string, Array<PayableMatchProposal<T>>>()
+  for (const proposal of proposals) {
+    const list = grouped.get(proposal.payableId) ?? []
+    list.push(proposal)
+    grouped.set(proposal.payableId, list)
+  }
+  const kept: Array<PayableMatchProposal<T>> = []
+  for (const list of grouped.values()) {
+    list.sort((left, right) => right.score - left.score)
+    if (list.length === 1 || list[0].score - list[1].score >= 15) kept.push(list[0])
+  }
+  return kept
+}
+

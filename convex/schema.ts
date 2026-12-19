@@ -87,7 +87,8 @@ export default defineSchema({
   }).index("by_account_operation", ["accountKey", "operationId"])
     .index("by_operation", ["operationId"])
     .index("by_statement", ["statementId"])
-    .index("by_booked_on", ["bookedOn"]),
+    .index("by_booked_on", ["bookedOn"])
+    .index("by_matched_payable", ["matchedPayableId"]),
   wofFinanceEmailImports: defineTable({
     gmailKey: v.string(),
     messageId: v.string(),

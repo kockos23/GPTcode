@@ -36,6 +36,14 @@ export const enqueue = internalMutation({
       const transaction = id && await ctx.db.get(id)
       if (!id || !transaction || transaction.matchStatus !== "NAVRHNUTÁ" || transaction.amount >= 0 ||
           !bankMatch.documentIds.includes(transaction.matchedPayableId)) return null
+      for (const payableId of bankMatch.documentIds) {
+        const holders = await ctx.db.query("bankTransactions")
+          .withIndex("by_matched_payable", query => query.eq("matchedPayableId", payableId))
+          .collect()
+        if (holders.some(row => row._id !== id && (row.matchStatus === "ČAKÁ NA ZÁPIS" || row.matchStatus === "POTVRDENÁ"))) {
+          return null
+        }
+      }
       await ctx.db.patch(id, { matchStatus: "ČAKÁ NA ZÁPIS" })
     }
     const now = Date.now()
@@ -99,14 +107,14 @@ export const complete = internalMutation({
       status, resultMessage: args.message?.slice(0, 500), error: args.error?.slice(0, 500),
       processedAt: Date.now(), updatedAt: Date.now(),
     })
-    if (args.ok && row.type === "MARK_PAID") {
+    if (row.type === "MARK_PAID") {
       const payload = row.payload && typeof row.payload === "object" ? row.payload as Record<string, unknown> : {}
       const rawTransactionId = typeof payload.bankTransactionId === "string" ? payload.bankTransactionId : ""
       const transactionId = rawTransactionId ? ctx.db.normalizeId("bankTransactions", rawTransactionId) : null
       if (transactionId) {
         const transaction = await ctx.db.get(transactionId)
         if (transaction?.matchStatus === "ČAKÁ NA ZÁPIS") {
-          await ctx.db.patch(transactionId, { matchStatus: "POTVRDENÁ" })
+          await ctx.db.patch(transactionId, { matchStatus: args.ok ? "POTVRDENÁ" : "NAVRHNUTÁ" })
         }
       }
     }

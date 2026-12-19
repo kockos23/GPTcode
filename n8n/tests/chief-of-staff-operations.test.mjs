@@ -171,7 +171,28 @@ test('SARA completes a paid no-op and still plans other commands in the same bat
     { values: [['Doklad ID'], paid, open] })
   assert.deepEqual(outputs[0].json.body.data, [])
   assert.equal(outputs[1].json.body.data[0].range, 'Doklady!U3:AK3')
+  assert.equal(exported.connections['Priprav idempotentné zápisy'].main[0][0].node, 'Kontrola príkazu zlyhala?')
+  assert.equal(exported.connections['Kontrola príkazu zlyhala?'].main[0][0].node, 'Convex — príkaz sa nedá zapísať')
+  assert.equal(exported.connections['Kontrola príkazu zlyhala?'].main[1][0].node, 'Vyžaduje zápis do registra?')
   assert.equal(exported.connections['Vyžaduje zápis do registra?'].main[1][0].node, 'Convex — doklad už bol uhradený')
+})
+
+test('SARA refuses a second bank payment after the invoice is already paid', () => {
+  const exported = JSON.parse(readFileSync(new URL('../workflows/sara-v2-finance-command-processor.pilot.json', import.meta.url), 'utf8'))
+  const prepare = exported.nodes.find(node => node.name === 'Priprav idempotentné zápisy')
+  const run = new Function('$', '$json', prepare.parameters.jsCode)
+  const open = Array(37).fill('')
+  Object.assign(open, { 0: 'doc-1', 15: 'EUR', 18: 120, 20: 'Neoverené' })
+  const claim = (commandId, bankTransactionId) => ({
+    commandId, attempts: 1, type: 'MARK_PAID',
+    payload: { documentIds: ['doc-1'], paymentDate: '2026-10-05', amount: 120, bankTransactionId },
+  })
+  const outputs = run(() => ({ first: () => ({ json: { rows: [claim('PAY-1', 'tx-1'), claim('PAY-2', 'tx-2')] } }) }),
+    { values: [['Doklad ID'], open] })
+  assert.equal(outputs[0].json.body.data[0].range, 'Doklady!U2:AK2')
+  assert.equal(outputs[1].json.failed, true)
+  assert.match(outputs[1].json.error, /uhradený inou platbou/)
+  assert.equal(outputs[1].json.body, undefined)
 })
 
 test('NORA verifies mixed-label Gmail restores and never sends an Archive UID from INBOX', () => {
